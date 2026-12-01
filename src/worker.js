@@ -7,13 +7,14 @@ const DEFAULT_MODEL = 'qwen/qwen3.8-27b';
 const MINIMAX_DEFAULT = 'MiniMax-M3.1-Flash';
 const KIMI_DEFAULT = 'kimi-k3.1-pro';
 const CLOUDFLARE_MODEL = '@cf/mistralai/mistral-small-3.1-24b-instruct';
+const V19_QWEN_MODEL = '@cf/qwen/qwen3.8-27b';
 
 /** Server-side only. Configured Cloudflare Workers AI is preferred by default,
  * eliminating public visitor keys. Owner may explicitly choose minimax/kimi/groq.
  * Do not silently switch to a paid provider when a requested provider fails. */
 export function modelConfig(env={}) {
   const providers={
-    cloudflare:{name:'cloudflare',provider:'Cloudflare AI · Mistral',model:CLOUDFLARE_MODEL,endpoint:'Workers AI binding',key:'',configured:typeof env.AI?.run==='function'},
+    cloudflare:{name:'cloudflare',provider:'Cloudflare AI · Mistral',model:env.WORKERS_AI_MODEL_OVERRIDE||CLOUDFLARE_MODEL,endpoint:'Workers AI binding',key:'',configured:typeof env.AI?.run==='function'},
     minimax:{name:'minimax',provider:'MiniMax',model:env.MINIMAX_MODEL||MINIMAX_DEFAULT,endpoint:'https://api.minimax.io/v1/chat/completions',key:env.MINIMAX_API_KEY||'',configured:!!env.MINIMAX_API_KEY},
     kimi:{name:'kimi',provider:'Kimi',model:env.KIMI_MODEL||KIMI_DEFAULT,endpoint:'https://api.moonshot.ai/v1/chat/completions',key:env.MOONSHOT_API_KEY||'',configured:!!env.MOONSHOT_API_KEY},
     groq:{name:'groq',provider:'Groq',model:env.GROQ_MODEL||DEFAULT_MODEL,endpoint:'https://api.groq.com/openai/v1/chat/completions',key:env.GROQ_API_KEY||'',configured:!!env.GROQ_API_KEY}
@@ -193,6 +194,20 @@ export async function vision(request,env,fetcher=fetch){
 export default {
  async fetch(request,env){
    const url=new URL(request.url);
+   // Side-by-side PA research preview: Qwen runs ONLY on the v19 routes.
+   // Keep the existing /api/* model and research UI unchanged.
+   if(url.pathname.startsWith('/api/v19/')){
+     const previewEnv={...env,CLIPPY_PROVIDER:'cloudflare',WORKERS_AI_MODEL_OVERRIDE:V19_QWEN_MODEL};
+     if(url.pathname==='/api/v19/health'){
+       if(request.method!=='GET')return json({error:'GET required'},405);
+       const cfg=modelConfig(previewEnv);
+       return json({configured:cfg.configured,provider:cfg.provider,model:cfg.model,model_mode:cfg.name,
+         validated_clinical_model:false,scope:'public/synthetic LTU research demo',free_allocation_limited:true});
+     }
+     if(url.pathname==='/api/v19/vision')return vision(request,previewEnv);
+     if(url.pathname==='/api/v19/ask')return ask(request,previewEnv);
+     return json({error:'Unknown research preview API'},404);
+   }
    if(url.pathname==='/api/health'){
      if(request.method!=='GET')return json({error:'GET required'},405);
      const cfg=modelConfig(env);return json({configured:cfg.configured,provider:cfg.provider,model:cfg.model,model_mode:cfg.name,free_allocation_limited:cfg.name==='cloudflare',scope:'public research demo',validated_clinical_model:false});
