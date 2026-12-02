@@ -5,10 +5,10 @@
 <meta name="description" content="Mopec gross pathology research workstation. Public images only, human-reviewed annotations.">
 <title>Mopec · CaptureDX | Insight Workstation</title>
 <link rel="stylesheet" href="/focus.css?v=1.8">
-<link rel="stylesheet" href="/insight.css?v=2.0">
-<script src="/insight-base.js?v=2.0" defer></script>
+<link rel="stylesheet" href="/insight.css?v=2.1">
+<script src="/insight-base.js?v=2.1" defer></script>
 <script src="/vendor/jsQR-1.4.0.js" defer></script>
-<script src="/insight-extra.js?v=2.0" defer></script>
+<script src="/insight-extra.js?v=2.1" defer></script>
 </head>
 <body>
 <div class="app" id="app">
@@ -28,10 +28,10 @@
     <button type="button" data-view="quality" class="nav-link"><span class="nav-icon">◇</span> Image quality</button>
     <button type="button" data-view="preprocess" class="nav-link"><span class="nav-icon">◫</span> Image adjustments</button>
     <button type="button" data-view="vision" class="nav-link"><span class="nav-icon">◎</span> AI analysis</button>
-    <div class="nav-group-title">Research studio</div>
+    <button type="button" data-view="review" class="nav-link"><span class="nav-icon">≡</span> Review & export</button><details id="researchNav" class="research-nav"><summary>Research studio</summary>
     <button type="button" data-view="dataset" class="nav-link"><span class="nav-icon">▦</span> Dataset quality</button>
     <button type="button" data-view="reference" class="nav-link"><span class="nav-icon">✓</span> Reference annotations</button>
-    <button type="button" data-view="review" class="nav-link"><span class="nav-icon">≡</span> Review & export</button>
+    </details>
     <div class="nav-group-title">Resources</div>
     <button type="button" data-view="resources" class="nav-link"><span class="nav-icon">▤</span> Reference library</button>
     <button type="button" id="sidebarHelp" class="nav-link"><span class="nav-icon">?</span> Help center</button>
@@ -49,13 +49,13 @@
     <select id="specimenSelect" class="control-select" aria-label="Choose a public specimen"><option value="">Loading public images…</option></select>
     <button id="openBtn" type="button" class="button subtle">Import image</button>
     <button id="capturePhoto" type="button" class="button subtle">Camera</button>
-    <button id="caseQrInline" type="button" class="button subtle">Scan</button>
+    <button id="caseQrInline" type="button" class="button subtle" hidden>Scan</button>
     <input id="fileInput" type="file" accept="image/png,image/jpeg,image/webp" hidden>
     <button id="moreBtn" type="button" class="icon-button more" aria-haspopup="true" aria-expanded="false" aria-controls="moreMenu" title="More options">···</button>
     <div id="moreMenu" class="menu" hidden role="menu">
       <button type="button" role="menuitem" data-menu="source">Image source & privacy</button>
-      <button type="button" role="menuitem" data-menu="training">Dataset & validation</button>
-      <button type="button" role="menuitem" data-menu="export">Export annotations</button>
+      <button type="button" role="menuitem" data-menu="training" hidden>Dataset & validation</button>
+      <button type="button" role="menuitem" data-menu="export" hidden>Export annotations</button>
       <button type="button" id="themeToggle" role="menuitem">Switch appearance</button>
     </div>
   </div>
@@ -63,7 +63,7 @@
 <div class="toolbar" role="toolbar" aria-label="Specimen image controls">
   <div class="tool-group">
     <button class="tool active" data-tool="move" aria-pressed="true" type="button">Pan</button>
-    <button class="tool" data-tool="polygon" aria-pressed="false" type="button">Polygon</button>
+    <button class="tool" data-tool="select" type="button" aria-pressed="false">Select</button><button class="tool" id="drawToggle" type="button" aria-expanded="false">Draw ▾</button><button class="tool" data-tool="polygon" aria-pressed="false" type="button">Polygon</button>
     <button class="tool" id="finishOutlineBtn" type="button" hidden>Finish</button>
     <button class="tool" id="cancelOutlineBtn" type="button" hidden>Cancel</button>
     <button class="tool" data-ext-tool="brush" aria-pressed="false" type="button">Brush</button>
@@ -76,13 +76,13 @@
     <button class="tool" id="calibrateBtn" type="button" title="Calibrate against a known ruler segment">Calibrate</button>
   </div>
   <span class="tool-divider"></span>
-  <div class="tool-group quality-controls">
+  <div class="tool-group quality-controls"><span id="analysisClock" aria-live="off" hidden></span>
     <button id="qcBtn" class="button subtle" type="button">Check quality</button>
     <button id="aiBtn" class="button strong" type="button"><span class="ai-dot"></span> Analyze image</button>
     <button id="cancelAiBtn" class="button subtle" type="button" hidden>Cancel</button>
   </div>
   <div class="toolbar-right"><button id="layersBtn" class="button minimal" type="button" aria-haspopup="dialog">Layers</button>
-    <button id="resultsBtn" class="button minimal" type="button" aria-expanded="false">Results <span id="resultsCount"></span></button>
+    <button id="resultsBtn" class="button minimal" type="button" aria-expanded="false">Findings <span id="resultsCount"></span></button>
     <button id="fitBtn" class="button minimal" type="button">Fit</button>
   </div>
 </div>
@@ -110,7 +110,7 @@
   <header class="inspector-head"><div><small id="inspectorEyebrow">WORKFLOW</small><h2 id="inspectorTitle">Image quality</h2></div><button id="closeInspector" title="Return to capture" aria-label="Close tools">×</button></header>
   <div id="inspectorScroll" class="inspector-scroll">
     <div class="inspector-view" data-inspector="quality" hidden>
-      <p class="tool-intro">Assess technical quality before interpretation or adding an image to a training set.</p>
+      <p class="tool-intro">Review acquisition flags and decide whether to retain or recapture the photograph.</p>
       <button class="action-wide" id="qualityScan">Recheck image quality</button>
       <div class="quality-status" id="qualityScore">Not assessed</div>
       <div id="qualityDetails" class="quality-details">Checks: focus proxy, bright/dark clipping, lighting uniformity, resolution. Technical flags require review.</div>
@@ -134,7 +134,7 @@
       <p class="subtext">Filters cannot restore missing tissue information or fix out-of-focus acquisition. Recapture is preferable when essential detail is lost.</p>
     </div>
     <div class="inspector-view" data-inspector="vision" hidden>
-      <p class="tool-intro">Review classification hypotheses, localized features, and human segmentation separately.</p>
+      <p class="tool-intro" id="visionIntro">Select a drawing tool to edit the image.</p>
       <button class="action-wide" id="analysisNow" hidden>Analyze current image</button>
       <div class="field"><label for="annotationLabel">Region label</label><input id="annotationLabel" value="Visible region" maxlength="65" autocomplete="off"></div>
       <div class="field"><label for="brushSize">Brush / eraser size <output id="brushVal">18 px</output></label><input type="range" id="brushSize" min="3" max="65" value="18"></div>
@@ -186,22 +186,22 @@
     </div>
   </main>
   <aside id="sidePanel" class="side-panel" aria-label="Mopec Insight assistant and review" hidden>
-    <div class="panel-head"><div><div class="panel-kicker" id="panelKicker">ASSISTANT</div><h2 id="panelTitle">Mopec Insight</h2></div><button class="icon-button" type="button" id="closePanel" aria-label="Close panel">×</button></div>
-    <div class="insight-tabs" role="group" aria-label="Inspector tabs"><button id="findingsTab" type="button">Findings</button><button id="assistantTab" type="button">Assistant</button></div><section id="resultsView" class="panel-body">
+    <div class="panel-head"><div><div class="panel-kicker" id="panelKicker">ASSISTANT</div><h2 id="panelTitle">Mopec Insight</h2></div><div class="panel-head-actions"><button class="icon-button" type="button" id="expandPanel" aria-label="Expand inspector" title="Expand inspector">↔</button><button class="icon-button" type="button" id="closePanel" aria-label="Close panel">×</button></div></div>
+    <div class="insight-tabs" role="group" aria-label="Inspector tabs"><button id="toolsTab" type="button">Tools</button><button id="findingsTab" type="button">Findings</button><button id="assistantTab" type="button">Assistant</button></div><section id="resultsView" class="panel-body">
       <div id="qcSummary" class="summary" hidden></div>
       <div id="modelSummary" class="summary" hidden></div>
       <div class="list-heading"><h3>Regions <span id="regionCount" class="count"></span></h3><button class="text-button" type="button" id="reviewBtn">Review & export</button></div>
-      <div id="regionsList" class="regions-list"><p class="muted">Select Analyze image or draw an outline to begin.</p></div>
+      <div class="finding-controls"><label><input id="isolateBox" type="checkbox"> Show selected box only</label><button type="button" id="compareReference" class="button subtle" hidden>Compare reference</button></div><div id="regionsList" class="regions-list"><p class="muted">Select Analyze image or draw an outline to begin.</p></div>
       <div class="panel-footnote">AI suggestions are unvalidated. Human review is required. A gross photo alone does not establish a diagnosis.</div>
     </section>
     <section id="chatView" class="chat-view" hidden>
       <div class="chat-scroll" id="chatMessages" aria-live="polite">
-        <div class="chat-intro"><strong>Mopec Insight</strong><p>Ask about visible image features, QC, grossing considerations and source-supported findings. Review suggestions before use.</p></div>
+        <div class="chat-intro"><strong>Ask Insight</strong><p>Ask about this photograph, a measurement or how to use a tool.</p></div>
       </div>
       <form id="chatForm" class="chat-entry">
-        <div class="chat-context-row"><label><input type="checkbox" id="includeImage" checked> Include image</label><span id="chatModel">Research AI</span></div>
+        <div class="chat-context-row"><label><input type="checkbox" id="includeImage" checked> Include image</label><span id="chatModel" hidden>Research AI</span></div>
         <div class="chat-entry-row"><textarea id="chatInput" rows="2" maxlength="650" placeholder="Ask Insight about this specimen…" aria-label="Ask Insight"></textarea><button type="submit" id="sendBtn" class="send-button" aria-label="Send question">➤</button><button type="button" id="cancelChat" class="button subtle" hidden>Cancel</button></div>
-        <div class="chat-privacy">Research only. Check references and do not enter patient information.</div>
+        <div class="chat-privacy">Research only · Verify findings and references.</div>
       </form>
     </section>
   </aside>
