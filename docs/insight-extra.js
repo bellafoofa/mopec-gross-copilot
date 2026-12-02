@@ -215,33 +215,59 @@ function detailedQuality(){
  if(!S.image)return;
  if(!S.qc)M.qc();
  const base=S.qc;
- const c=document.createElement('canvas');const f=Math.min(1,400/Math.max(S.naturalWidth,S.naturalHeight));const w=Math.max(1,Math.round(S.naturalWidth*f)),h=Math.max(1,Math.round(S.naturalHeight*f));
- c.width=w;c.height=h;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(S.image,0,0,w,h);
+ const c=document.createElement('canvas'),f=Math.min(1,480/Math.max(S.naturalWidth,S.naturalHeight));
+ const w=Math.max(1,Math.round(S.naturalWidth*f)),h=Math.max(1,Math.round(S.naturalHeight*f));
+ c.width=w;c.height=h;
+ const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(S.image,0,0,w,h);
  const p=g.getImageData(0,0,w,h).data;
- const grid=5,means=[],hotspots=[],cellCounts=[];
- for(let y=0;y<grid;y++)for(let x=0;x<grid;x++){
-  let count=0,sum=0,bright=0,neutral=0;
-  const x0=Math.round(x*w/grid),x1=Math.round((x+1)*w/grid),y0=Math.round(y*h/grid),y1=Math.round((y+1)*h/grid);
-  for(let yy=y0;yy<y1;yy++)for(let xx=x0;xx<x1;xx++){
-    const i=(yy*w+xx)*4,r=p[i],gr=p[i+1],b=p[i+2],lum=.2126*r+.7152*gr+.0722*b;
-    sum+=lum;count++;if(lum>246){bright++;if(Math.max(r,gr,b)-Math.min(r,gr,b)<28)neutral++;}
-  }
-  means.push(sum/Math.max(1,count));cellCounts.push(bright/Math.max(1,count));
-  // Spatial cue only. Light background can cause false positives, and tissue glare can be darker.
-  if(bright/count>.11&&neutral/count>.075)hotspots.push([x/grid,y/grid,1/grid,1/grid]);
+ const grid=6,tileW=w/grid,tileH=h/grid,corners=[];
+ // A uniform mat can be used to estimate background. Do not mistake tissue/background
+ // contrast for uneven illumination or classify bright mounting cards as specimen glare.
+ const cornerSamples=[[.025,.025],[.975,.025],[.025,.975],[.975,.975]];
+ for(const [nx,ny] of cornerSamples){
+  let red=0,green=0,blue=0,count=0;
+  const x0=Math.max(0,Math.floor(nx*w-w*.018)),x1=Math.min(w,Math.ceil(nx*w+w*.018));
+  const y0=Math.max(0,Math.floor(ny*h-h*.018)),y1=Math.min(h,Math.ceil(ny*h+h*.018));
+  for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){const i=(y*w+x)*4;red+=p[i];green+=p[i+1];blue+=p[i+2];count++;}
+  corners.push([red/count,green/count,blue/count]);
  }
- const sorted=[...means].sort((a,b)=>a-b);
- const spread=+(sorted[sorted.length-2]-sorted[1]).toFixed(1);
+ const colDist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+ const backgroundConsistent=corners.every(col=>colDist(col,corners[0])<58);
+ const bg=corners[0].map((v,i)=>corners.reduce((sum,c)=>sum+c[i],0)/corners.length);
+ const backgroundLums=corners.map(c=>.2126*c[0]+.7152*c[1]+.0722*c[2]);
+ const lightingSpread=backgroundConsistent?
+  +(Math.max(...backgroundLums)-Math.min(...backgroundLums)).toFixed(1):null;
+ let tissueArea=0,clippedTissue=0;
+ const hotspots=[];
+ for(let ty=0;ty<grid;ty++)for(let tx=0;tx<grid;tx++){
+   const x0=Math.floor(tx*tileW),x1=Math.min(w,Math.ceil((tx+1)*tileW));
+   const y0=Math.floor(ty*tileH),y1=Math.min(h,Math.ceil((ty+1)*tileH));
+   let count=0,whiteTissue=0;
+   for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){
+     const i=(y*w+x)*4;
+     const rgb=[p[i],p[i+1],p[i+2]],lum=.2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2];
+     const likelyForeground=!backgroundConsistent||colDist(rgb,bg)>64;
+     if(!likelyForeground)continue;
+     count++;tissueArea++;
+     if(lum>247&&Math.max(...rgb)-Math.min(...rgb)<30){whiteTissue++;clippedTissue++;}
+   }
+   if(count>30&&whiteTissue/count>.075)hotspots.push([tx/grid,ty/grid,1/grid,1/grid]);
+ }
  const flags=[];
- if(S.naturalWidth<700||S.naturalHeight<480)flags.push('Resolution: low source dimensions; confirm details before accepting');
- if(base.bright_fraction>5)flags.push('Bright clipping: retake with altered illumination if tissue is obscured');
- if(base.dark_fraction>30)flags.push('Dark clipping: improve illumination or exposure');
- if(base.laplacian_variance<35)flags.push('Focus proxy: low edge information; check at full resolution');
- if(spread>68)flags.push('Lighting: substantial tile-to-tile brightness differences');
- if(hotspots.length)flags.push('Potential reflective highlights: inspect highlighted tiles');
+ if(S.naturalWidth<700||S.naturalHeight<480)flags.push('Low pixel dimensions — inspect the original at full resolution');
+ if(base.bright_fraction>7)flags.push('Substantial bright clipping — verify whether tissue detail is obscured');
+ if(base.dark_fraction>35)flags.push('Substantial dark clipping — review exposure and shadow detail');
+ if(base.laplacian_variance<24)flags.push('Low edge-detail proxy — check focus with original image');
+ if(lightingSpread!==null&&lightingSpread>34)flags.push('Possible uneven illumination across the background');
+ if(hotspots.length)flags.push('Candidate bright, low-color tissue regions — review highlighted tiles for glare');
  qcHotspots=hotspots;
- S.insightQc={flags,lighting_spread:spread,highlight_tiles:hotspots.length,method:'heuristic_5x5_tile_screen_not_clinically_validated',
-   image_source:'original',reviewer_action_required:true,checked_at:new Date().toISOString()};
+ S.insightQc={flags,background_estimation:backgroundConsistent?'consistent corner mat':'unreliable',
+   lighting_spread:lightingSpread,highlight_tiles:hotspots.length,
+   approximate_foreground_fraction:+(tissueArea/(w*h)).toFixed(3),
+   approximate_clipped_foreground_fraction:tissueArea?+(clippedTissue/tissueArea).toFixed(4):null,
+   method:'rule_based_image_screen_not_clinically_validated',
+   image_source:'unaltered_original',reviewer_action_required:true,
+   camera_characteristics_and_diagnostic_adequacy_not_verified:true,checked_at:new Date().toISOString()};
  renderQuality();redrawOverlay();
 }
 function renderQuality(){
