@@ -202,3 +202,10 @@ a{color:#1b6d79;text-underline-offset:3px}
 .message.assistant .rendered-response li{padding:2px 0}
 .message.assistant .rendered-response blockquote{margin:7px 0 12px;padding:8px 11px;border-left:3px solid #86b7b6;background:#f5f9f8;border-radius:0 5px 5px 0;color:#586b75}
 .message.assistant .sources{font-size:11px}
+
+/* Keep long Clippy answers from enlarging the image work surface. */
+.app{height:100dvh;min-height:600px}
+.main-shell{min-height:360px;flex:1 1 auto}
+.workspace{min-height:0}
+.image-stage{min-height:240px}
+.chat-scroll{min-height:0}
