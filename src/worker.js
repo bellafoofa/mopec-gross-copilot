@@ -219,6 +219,9 @@ export default {
           validated_clinical_model:false,clinical_accuracy_established:false,calibrated_confidence_available:false,
           training_service_connected:false,rag_service_connected:false});
       }
+      const fastEnv={...env,CLIPPY_PROVIDER:'cloudflare',WORKERS_AI_MODEL_OVERRIDE:CLOUDFLARE_MODEL};
+      if(url.pathname==='/api/focus/vision-fast')return vision(request,fastEnv,fetch,{allowNarrativeFallback:true});
+      if(url.pathname==='/api/focus/ask-fast')return ask(request,fastEnv,fetch,{focused:true});
       if(url.pathname==='/api/focus/ask')return ask(request,demoEnv,fetch,{focused:true});
       if(url.pathname==='/api/focus/vision')return vision(request,demoEnv,fetch,{allowNarrativeFallback:true});
       return json({error:'Unknown focus research endpoint'},404);
