@@ -44,7 +44,25 @@ async function imageRecord(file){
  if(!/^image\/(jpeg|png|webp)$/.test(file.type))throw Error('Unsupported image format: '+file.name);
  if(file.size>maxEach)throw Error('File too large for browser inspection: '+file.name);
  const bitmap=await createImageBitmap(file);
- const w=bitmap.width,h=bitmap.height;bitmap.close();
+ const w=bitmap.width,h=bitmap.height;
+ const scale=Math.min(1,320/Math.max(w,h));
+ const sw=Math.max(12,Math.round(w*scale)),sh=Math.max(12,Math.round(h*scale));
+ const preview=document.createElement('canvas');preview.width=sw;preview.height=sh;
+ const q=preview.getContext('2d',{willReadFrequently:true});q.drawImage(bitmap,0,0,sw,sh);bitmap.close();
+ const rgba=q.getImageData(0,0,sw,sh).data;
+ const gray=new Uint8Array(sw*sh);let clipped=0,dark=0,mean=0,lapSum=0,lapSquares=0,num=0;
+ for(let i=0;i<gray.length;i++){
+  const j=i*4,v=Math.round(.2126*rgba[j]+.7152*rgba[j+1]+.0722*rgba[j+2]);
+  gray[i]=v;mean+=v;clipped+=v>=246;dark+=v<=20;
+ }
+ for(let y=1;y<sh-1;y++)for(let x=1;x<sw-1;x++){
+  const i=y*sw+x,v=4*gray[i]-gray[i-1]-gray[i+1]-gray[i-sw]-gray[i+sw];
+  lapSum+=v;lapSquares+=v*v;num++;
+ }
+ const edgeVariance=num?lapSquares/num-(lapSum/num)**2:0;
+ const qcPreview={clipped_bright_pct:+(clipped/gray.length*100).toFixed(2),
+  dark_pct:+(dark/gray.length*100).toFixed(2),laplacian_variance:+edgeVariance.toFixed(2),
+  validated_thresholds:false};
  const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
  const hex=Array.from(new Uint8Array(digest)).map(x=>x.toString(16).padStart(2,'0')).join('');
  const flags=[];
@@ -52,7 +70,10 @@ async function imageRecord(file){
  if(w/h>3||h/w>3)flags.push('Unusual aspect ratio; verify crop');
  if(w*h>20_000_000)flags.push('High-resolution image; tile for efficient processing');
  if(records.some(r=>r.hash===hex))flags.push('Exact file duplicate (SHA-256)');
- return {id:records.length+1,fileName:file.name,mime:file.type,w,h,size:file.size,hash:hex,flags,quarantine:flags.length>0,
+ if(qcPreview.clipped_bright_pct>8)flags.push('Bright clipping / potential glare');
+ if(qcPreview.dark_pct>38)flags.push('Excessive darkness / potential underexposure');
+ if(qcPreview.laplacian_variance<30)flags.push('Low spatial detail / possible blur');
+ return {id:records.length+1,fileName:file.name,mime:file.type,w,h,size:file.size,hash:hex,flags,qcPreview,maskReference:null,quarantine:flags.length>0,
   reviewed:false,organ:'Unknown',caseId:'',source:'Unverified local import',permission:'Not established',
   split:'Unassigned',groundTruth:'Not supplied',comment:''};
 }
@@ -60,7 +81,7 @@ function datasetOverview(){
  const flagged=records.filter(r=>r.flags.length).length,quarantined=records.filter(r=>r.quarantine).length;
  const dup=records.filter(r=>r.flags.some(x=>x.includes('duplicate'))).length;
  return '<div class="full-columns"><section class="board"><h3>Local image batch screening</h3>'+
-  '<p>Inspect dimensions, exact duplicates, file format, and manifest completeness. This screening cannot independently verify anatomy, patient de-identification, labels, or clinical suitability.</p>'+
+  '<p>Inspect dimensions, brightness clipping, darkness, possible low detail, exact duplicates, file format, and manifest completeness. This screening cannot independently verify anatomy, patient de-identification, labels, or clinical suitability.</p>'+
   '<label for="datasetFiles">Choose image files (processed locally only)</label><p><input id="datasetFiles" type="file" multiple accept="image/png,image/jpeg,image/webp"></p>'+
   '<div class="metric-grid"><div class="metric"><strong>'+records.length+'</strong><span>Images reviewed locally</span></div>'+
   '<div class="metric"><strong>'+flagged+'</strong><span>Screening flags</span></div>'+
@@ -116,8 +137,8 @@ function wireDataset(){
    schema:'ltu-mopec-dataset-screen/0.2',created_at:new Date().toISOString(),
    training_ready:false,ground_truth_verified:false,permissions_verified:false,phi_scan_completed:false,
    required_next_steps:['Verify data rights','Confirm de-identification','Obtain expert reviewed masks','Group by specimen/case','Hold-out test set'],
-   records:records.map(({fileName,mime,w,h,size,hash,flags,quarantine,reviewed,organ,caseId,source,permission,split,groundTruth,comment})=>({
-    file_name:fileName,mime,dimensions:[w,h],bytes:size,sha256:hash,quality_screen_flags:flags,
+   records:records.map(({fileName,mime,w,h,size,hash,flags,qcPreview,maskReference,quarantine,reviewed,organ,caseId,source,permission,split,groundTruth,comment})=>({
+    file_name:fileName,mime,dimensions:[w,h],bytes:size,sha256:hash,quality_screen_flags:flags,local_qc_heuristics:qcPreview,reference_mask:maskReference,
     disposition:quarantine?'Quarantine':reviewed?'Operator reviewed':'Needs review',
     anonymous_case_id:caseId||null,source,permission,split,
     expert_reference_status:groundTruth,clinical_label_verified:false,
