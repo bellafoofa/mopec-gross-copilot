@@ -296,7 +296,7 @@ async function detectGross(request,env){
  if(typeof env.AI?.run!=='function')return json({error:'Localization service not configured'},503);
  let v;try{const raw=await request.text();if(raw.length>2100000)return json({error:'Image too large'},413);v=JSON.parse(raw);}catch{return json({error:'Invalid request'},400)}
  if(!jpegOK(v?.image))return json({error:'Expected resized JPEG'},400);
- const targets=v.profile==='renal_landmarks'?LANDMARK_TARGETS:TARGETS;
+ let targets=v.profile==='renal_landmarks'?LANDMARK_TARGETS:TARGETS;if(v.target_id){targets=targets.filter(t=>t.id===v.target_id);if(!targets.length)return json({error:'Unsupported localization target'},400);}
  const results=await Promise.all(targets.map(async t=>{
    try{const r=await env.AI.run(LOCALIZER,{task:'detect',image:v.image,target:t.target,max_objects:12,temperature:0,stream:false});
      const objects=r?.objects??r?.result?.objects;if(!Array.isArray(objects))throw Error('Unexpected detector output');
