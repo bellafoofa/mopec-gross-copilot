@@ -55,7 +55,7 @@ function renderPanel(){
 function currentId(){return S.entry?.id||null;}
 function newImageLoaded(){
  if(!S.image||lastImageId===S.image)return;
- lastImageId=S.image;extTool=null;qa('[data-ext-tool]').forEach(t=>{t.classList.remove('active');t.setAttribute('aria-pressed','false');});mask=null;qcHotspots=[];manualQuality=null;
+ lastImageId=S.image;extTool=null;qa('[data-ext-tool]').forEach(t=>{t.classList.remove('active');t.setAttribute('aria-pressed','false');});mask=null;previewRecord=null;previewCanvas=null;qcHotspots=[];manualQuality=null;
  S.humanClassification=null;S.qcDecision=null;$('qualityNote').value='';$('showQualityRegions').checked=false;$('qcVisualConfirm').checked=false;dragBox=null;paint=null;S.viewAdjustment={brightness:0,contrast:100,saturation:100};
  S.previewProcessed=false;S.useProcessedForAI=false;
  for(const [id,v] of [['brightness',0],['contrast',100],['saturation',100]])$(id).value=v;
@@ -74,7 +74,7 @@ function maskCanvas(){
 function maskHasPaint(){
  if(!mask)return false;
  const d=mask.getContext('2d',{willReadFrequently:true}).getImageData(0,0,maskWidth,maskHeight).data;
- for(let i=3;i<d.length;i+=16)if(d[i]>40)return true;
+ for(let i=3;i<d.length;i+=4)if(d[i]>40)return true;
  return false;
 }
 function redrawOverlay(){
@@ -83,7 +83,7 @@ function redrawOverlay(){
  const cw=Math.max(1,Math.round(r.width*dpr)),ch=Math.max(1,Math.round(r.height*dpr));
  if(e.width!==cw||e.height!==ch){e.width=cw;e.height=ch;}
  const g=M.geom(),c=e.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,r.width,r.height);
- if(mask&&S.layerOptions?.mask!==false){c.save();c.globalAlpha=(S.layerOptions?.opacity??28)/100;c.drawImage(mask,g.x,g.y,g.width,g.height);c.restore();}
+ if(mask&&S.layerOptions?.mask!==false){const editing=['brush','erase','wand'].includes(extTool);const r=selectedMaskRegion();const visible=editing?mask:(r?.mask_rle?maskPreview(r.mask_rle):null);if(visible){c.save();c.globalAlpha=(S.layerOptions?.opacity??28)/100;c.drawImage(visible,g.x,g.y,g.width,g.height);c.restore();}}
  if(qcHotspots.length&&$('showQualityRegions').checked){
    c.save();c.strokeStyle='#f9b253';c.fillStyle='#f6a23d25';c.setLineDash([7,5]);c.lineWidth=2;
    for(const [nx,ny,nw,nh] of qcHotspots){const x=g.x+nx*g.width,y=g.y+ny*g.height,w=nw*g.width,h=nh*g.height;
@@ -190,19 +190,22 @@ function encodeWorkingMask(){
  if(runs.length>120000)throw Error('Mask is too complex for an in-browser annotation record.');
  return {width:maskWidth,height:maskHeight,runs,pixels:area,encoding:'row-major binary start,length pairs',source:'operator-refined color/brush mask'};
 }
-function decodeWorkingMask(record){
+let previewRecord=null,previewCanvas=null;
+function maskPreview(record){if(previewRecord===record)return previewCanvas;const cv=document.createElement('canvas');cv.width=record.width;cv.height=record.height;try{paintRecord(cv,record);previewRecord=record;previewCanvas=cv;return cv;}catch{return null;}}
+function paintRecord(canvas,record){
  if(!record||record.width!==maskWidth||record.height!==maskHeight||!Array.isArray(record.runs)||record.runs.length%2)throw Error('Mask dimensions do not match this image.');
- const ctx=mask.getContext('2d'),img=ctx.createImageData(maskWidth,maskHeight);
+ const ctx=canvas.getContext('2d'),img=ctx.createImageData(maskWidth,maskHeight);
  for(let j=0;j<record.runs.length;j+=2){const a=record.runs[j],n=record.runs[j+1];if(!Number.isInteger(a)||!Number.isInteger(n)||a<0||n<1||a+n>maskWidth*maskHeight)throw Error('Invalid mask geometry');for(let i=a;i<a+n;i++){const k=i*4;img.data[k]=50;img.data[k+1]=211;img.data[k+2]=197;img.data[k+3]=235;}}
  ctx.putImageData(img,0,0);
 }
+function decodeWorkingMask(record){paintRecord(mask,record);}
 function selectedMaskRegion(){return M.availableRegions().find(r=>r.id===S.selected);}
 function refreshMaskLink(){const r=selectedMaskRegion();$('maskLinkStatus').textContent=r?'Selected: '+M.regionName(r)+' · '+r.label+(r.mask_rle?' · attached mask exists':''):'Select a region in Findings before attaching a working mask.';}
 function attachWorkingMask(){
  const r=selectedMaskRegion();if(!r||!maskHasPaint())return toast('Select an active region and paint a working mask first.');
  let record;try{record=encodeWorkingMask();}catch(err){return toast(err.message);}
  if(!confirm('Attach the visible working mask to '+M.regionName(r)+'? The region will require review again.'))return;
- M.rememberEdit(true);r.mask_rle=record;r.mask_geometry_review_required=false;r.status='Edited';M.renderResults();refreshMaskLink();toast('Mask attached to '+M.regionName(r)+'; review the boundary.');
+ M.rememberEdit(true);r.mask_rle=record;r.mask_geometry_review_required=false;r.status='Edited';M.renderResults();M.draw();refreshMaskLink();toast('Mask attached to '+M.regionName(r)+'; review the boundary.');
 }
 function loadWorkingMask(){
  const r=selectedMaskRegion();if(!r?.mask_rle)return toast('The selected region has no attached mask.');
