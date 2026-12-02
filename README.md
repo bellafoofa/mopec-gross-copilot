@@ -2,6 +2,20 @@
 
 **Live site:** https://mopec-gross-copilot.isabellachandler169.workers.dev/
 
+## v22 — Friday classroom research practice (December 2026)
+
+**Live QR landing:** https://mopec-gross-copilot.isabellachandler169.workers.dev/practice.html?practice=1&case=kidney-cysts
+
+Built on the existing Capture DX-inspired workstation, with a focused Capture intake, real attributed kidney photographs, prominent case-aware Clippy, synthetic session-ID safeguards, live Qwen research endpoints, QR practice access, responsive iPad/phone layouts, public-image checkpoint save/restore, and an Objective 1 → Objective 2 research JSON handoff. The original homepage and its Mistral route remain separate.
+
+**Verified:** live public sample selection and local QC; Clippy panel; Qwen v22 returned a structured preliminary response on one public photo; research export downloaded; Github automated tests passing; simulated phone/tablet layout widths checked. These checks **do not** establish clinical accuracy, broad model reliability or actual device-camera interoperability.
+
+**Limitations:** public/synthetic research material only, no PHI or hospital integration, no expert ground-truth masks, no verified kidney tumor segmentation performance or clinical diagnosis, no connected Ashlyn RAG service, and physical iPad/Apple Pencil camera testing still pending. A single successful model response is not a quantitative validation.
+
+**Practice and handoff:** [Friday exercise](docs/FRIDAY_PRACTICE_V22.md) · [Objective 1 → 2 data contract](docs/OBJ1_OBJ2_HANDOFF_V22.md) · [Independent-mask Dice/IoU evaluator](training/evaluate_segmentation_v22.py)
+
+---
+
 ## v15 — Groq HTTP 429 resolved with Cloudflare Mistral vision
 
 **Production default is now Cloudflare Workers AI · Mistral Small 3.1** (not Groq), selected through the `AI` binding in `wrangler.jsonc`. No API key is requested from visitors or teammates. The public CDC polycystic kidney case was tested end-to-end with structured AI proposals and Clippy's image-aware grossing assistance. Cloudflare's model has a limited daily free allocation; on paid Workers accounts, additional usage can incur charges.
