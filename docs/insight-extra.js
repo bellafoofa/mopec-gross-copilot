@@ -30,8 +30,9 @@ function selectView(name){
  qa('.nav-link[data-view]').forEach(b=>{const a=b.dataset.view===name;b.classList.toggle('active',a);b.setAttribute('aria-current',a?'page':'false');});
  const inspector=$('inspector'),active=['quality','preprocess','vision','dataset','reference','review','resources'].includes(name);
  inspector.hidden=!active;
+ if(active&&window.innerWidth<=1500&& !$('sidePanel').hidden)M.setPanel(null);
  qa('[data-inspector]').forEach(el=>el.hidden=el.dataset.inspector!==name);
- const titles={quality:['IMAGE QC','Image quality'],preprocess:['IMAGE PREPARATION','Preprocessing'],vision:['COMPUTER VISION','AI analysis & annotation'],dataset:['DATA CURATION','Dataset quality'],reference:['MODEL DEVELOPMENT','Ground truth & training'],review:['HUMAN VERIFICATION','Review & export'],resources:['DOCUMENT LIBRARY','Reference library']};
+ const titles={quality:['IMAGE QC','Image quality'],preprocess:['Image review','Image adjustments'],vision:['COMPUTER VISION','AI analysis & annotation'],dataset:['DATA CURATION','Dataset quality'],reference:['Research studio','Reference annotations'],review:['HUMAN VERIFICATION','Review & export'],resources:['DOCUMENT LIBRARY','Reference library']};
  if(active){$('inspectorEyebrow').textContent=titles[name][0];$('inspectorTitle').textContent=titles[name][1];}
  $('leftNav').classList.remove('open');M.resize();renderPanel();redrawOverlay();
 }
@@ -45,14 +46,15 @@ function renderPanel(){
 }
 function currentId(){return S.entry?.id||null;}
 function newImageLoaded(){
- if(!S.image||lastImageId===currentId())return;
- lastImageId=currentId();mask=null;qcHotspots=[];manualQuality=null;
+ if(!S.image||lastImageId===S.image)return;
+ lastImageId=S.image;extTool=null;qa('[data-ext-tool]').forEach(t=>{t.classList.remove('active');t.setAttribute('aria-pressed','false');});mask=null;qcHotspots=[];manualQuality=null;
  S.humanClassification=null;S.qcDecision=null;S.viewAdjustment={brightness:0,contrast:100,saturation:100};
  S.previewProcessed=false;S.useProcessedForAI=false;
  for(const [id,v] of [['brightness',0],['contrast',100],['saturation',100]])$(id).value=v;
  $('previewProcessed').checked=false;$('useProcessedForAI').checked=false;
  maskCanvas();redrawOverlay();renderPanel();
- if($('sidePanel').hidden)$('clippyBtn').click();
+ if(window.innerWidth>1050&&$('sidePanel').hidden&&view==='capture')M.setPanel('chat');
+ try{M.qc({show:false});detailedQuality();}catch(err){toast('Automatic quality screen could not run.');}
 }
 function maskCanvas(){
  if(!S.image){mask=null;return;}
@@ -73,7 +75,7 @@ function redrawOverlay(){
  const cw=Math.max(1,Math.round(r.width*dpr)),ch=Math.max(1,Math.round(r.height*dpr));
  if(e.width!==cw||e.height!==ch){e.width=cw;e.height=ch;}
  const g=M.geom(),c=e.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,r.width,r.height);
- if(mask){c.save();c.globalAlpha=.62;c.drawImage(mask,g.x,g.y,g.width,g.height);c.restore();}
+ if(mask&&S.layerOptions?.mask!==false){c.save();c.globalAlpha=(S.layerOptions?.opacity??28)/100;c.drawImage(mask,g.x,g.y,g.width,g.height);c.restore();}
  if(qcHotspots.length&&$('showQualityRegions').checked){
    c.save();c.strokeStyle='#f9b253';c.fillStyle='#f6a23d25';c.setLineDash([7,5]);c.lineWidth=2;
    for(const [nx,ny,nw,nh] of qcHotspots){const x=g.x+nx*g.width,y=g.y+ny*g.height,w=nw*g.width,h=nh*g.height;
@@ -144,6 +146,7 @@ function growAt(p){
 function inputStart(e){
  if(!extTool||!S.image)return;
  const p=M.point(e);if(!p.within)return;
+ M.rememberEdit(extTool==='brush'||extTool==='erase'||extTool==='wand');
  e.preventDefault();e.stopImmediatePropagation();
  try{$('imageCanvas').setPointerCapture(e.pointerId);}catch{}
  if(extTool==='brush'||extTool==='erase'){paint=null;paintTo(p,true);}
@@ -168,7 +171,7 @@ function inputEnd(e){
   if(w>=6&&h>=6){
    const box=[1000*x/S.naturalWidth,1000*y/S.naturalHeight,1000*w/S.naturalWidth,1000*h/S.naturalHeight].map(z=>+z.toFixed(2));
    S.regions.push({id:'MAN-'+Date.now(),label:$('annotationLabel').value.trim()||'Visible region',rationale:'Human-drawn bounding box; class and pathology require verification.',box,status:'Pending',source:'Manual'});
-   M.draw();M.renderResults();status('Manual detection box added. Verify the label and geometry.');}
+   M.draw();M.renderResults();status('Bounding box added. Check its label and placement.');}
  }
  paint=null;
  redrawOverlay();
@@ -213,7 +216,7 @@ function wirePreprocess(){
 }
 function detailedQuality(){
  if(!S.image)return;
- if(!S.qc)M.qc();
+ if(!S.qc)M.qc({show:false});
  const base=S.qc;
  const c=document.createElement('canvas'),f=Math.min(1,480/Math.max(S.naturalWidth,S.naturalHeight));
  const w=Math.max(1,Math.round(S.naturalWidth*f)),h=Math.max(1,Math.round(S.naturalHeight*f));
@@ -528,10 +531,12 @@ function init(){
   $('finishOutlineBtn').hidden=!active;$('cancelOutlineBtn').hidden=!active;
  };
  $('finishOutlineBtn').onclick=()=>{M.finishOutline();updatePolygonButtons();};
- $('cancelOutlineBtn').onclick=()=>{S.drawing=[];M.setTool('move');M.draw();updatePolygonButtons();};
+ $('cancelOutlineBtn').onclick=()=>{if(S.drawing.length)M.rememberEdit();S.drawing=[];M.setTool('move');M.draw();updatePolygonButtons();};
  $('undoBtn').addEventListener('click',()=>setTimeout(()=>{updatePolygonButtons();redrawOverlay();},20));
  qa('.nav-link[data-view]').forEach(b=>b.onclick=()=>selectView(b.dataset.view));
- $('sidebarHelp').onclick=()=>M.helpDialog();
+ $('sidebarHelp').onclick=()=>{$('leftNav').classList.remove('open');M.helpDialog();};
+ M.snapshotMask=()=>{if(!mask)return null;const copy=document.createElement('canvas');copy.width=mask.width;copy.height=mask.height;copy.getContext('2d').drawImage(mask,0,0);return copy;};M.restoreMask=copy=>{if(!mask)return;const ctx=mask.getContext('2d');ctx.clearRect(0,0,mask.width,mask.height);if(copy)ctx.drawImage(copy,0,0);redrawOverlay();};M.refreshOverlay=redrawOverlay;M.hasMask=maskHasPaint;
+ $('themeToggle').onclick=()=>{const dark=document.documentElement.dataset.theme!=='dark';document.documentElement.dataset.theme=dark?'dark':'light';try{localStorage.setItem('insight-theme',dark?'dark':'light');}catch{}$('moreMenu').hidden=true;};try{const saved=localStorage.getItem('insight-theme');if(saved)document.documentElement.dataset.theme=saved;}catch{}
  $('closeInspector').onclick=()=>selectView('capture');
  $('navToggle').onclick=()=>$('leftNav').classList.toggle('open');
  $('assistantDock').onclick=()=>{if($('sidePanel').hidden)$('clippyBtn').click();else if($('chatView').hidden)$('clippyBtn').click();};
@@ -555,8 +560,8 @@ function init(){
  $('qrDialog').addEventListener('close',stopQr);
  $('resolveQr').onclick=()=>acceptQr($('qrManual').value);
  $('qrManual').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();acceptQr(e.target.value);}};
- $('qualityScan').onclick=()=>{if(!S.image)return toast('Open an image first.');M.qc();detailedQuality();};
- $('qcBtn').addEventListener('click',()=>{selectView('quality');setTimeout(detailedQuality,20);});
+ $('qualityScan').onclick=()=>{if(!S.image)return toast('Open an image first.');M.qc({show:false});detailedQuality();};
+ $('qcBtn').onclick=()=>{selectView('quality');if(!S.image)return toast('Open an image first.');M.qc({show:false});detailedQuality();};
  $('showQualityRegions').onchange=redrawOverlay;
  qa('[data-qc-decision]').forEach(b=>b.onclick=()=>qualityDecision(b.dataset.qcDecision));
  wirePreprocess();
@@ -564,7 +569,7 @@ function init(){
  $('brushSize').oninput=()=>$('brushVal').textContent=$('brushSize').value+' px';
  $('wandTolerance').oninput=()=>$('wandVal').textContent=$('wandTolerance').value;
  $('clearMask').onclick=()=>{if(!mask)return;if(maskHasPaint()&&!confirm('Clear the current manual segmentation overlay?'))return;
-   mask.getContext('2d').clearRect(0,0,maskWidth,maskHeight);redrawOverlay();toast('Manual paint mask cleared.');};
+   M.rememberEdit(true);mask.getContext('2d').clearRect(0,0,maskWidth,maskHeight);redrawOverlay();toast('Manual paint mask cleared.');};
  $('exportMaskCombined').onclick=processMaskExport;
  $('saveClassification').onclick=saveClass;
  $('datasetSources').innerHTML=sourcesHtml(DATA_SOURCES);
@@ -585,7 +590,7 @@ function init(){
  new ResizeObserver(()=>{redrawOverlay();}).observe($('imageStage'));
  selectView('capture');
  // On laptop the assistant is persistent; mobile uses the bottom right launcher.
- if($('sidePanel').hidden)$('clippyBtn').click();
+ if(window.innerWidth>1050&&$('sidePanel').hidden)M.setPanel('chat');
  status('Choose a public specimen or import an authorized research image');
 }
 document.addEventListener('DOMContentLoaded',init,{once:true});
