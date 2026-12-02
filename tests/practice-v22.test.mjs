@@ -8,9 +8,12 @@ const css=read('docs/practice-v22.css');
 const analysis=read('docs/workstation-analysis-v22.js');
 const chat=read('docs/workstation-chat-v22.js');
 const flow=read('docs/workstation-workflow-v22.js');
+const core=read('docs/workstation-core-v22.js');
 
 test('v22 is a real workstation built on original clinical research modules',()=>{
- assert.match(html,/workstation-core\.js/);
+ assert.match(html,/workstation-core-v22\.js/);
+ assert.match(core,/if\(first&&/);
+ assert.match(core,/practice/);
  assert.match(html,/workstation-imaging-v11\.js/);
  assert.match(html,/workstation-segmentation-v11\.js/);
  assert.match(html,/workstation-v14\.js/);
@@ -54,7 +57,7 @@ test('v22 avoids fake AI output on failure and offers context-aware guidance',()
  assert.doesNotMatch(js,/simulated AI response|fake predictions|diagnosis confirmed/i);
 });
 test('practice scripts parse and responsive visual styles exist',()=>{
- for(const script of [js,analysis,chat,flow])assert.doesNotThrow(()=>new Function(script));
+ for(const script of [js,analysis,chat,flow,core])assert.doesNotThrow(()=>new Function(script));
  for(const breakpoint of ['900px','650px'])assert.ok(css.includes(breakpoint));
  assert.match(css,/v22-floating-clippy/);
  assert.match(css,/v22-hero/);
