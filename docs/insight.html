@@ -5,10 +5,10 @@
 <meta name="description" content="Mopec gross pathology research workstation. Public images only, human-reviewed annotations.">
 <title>Mopec · CaptureDX | Insight Workstation</title>
 <link rel="stylesheet" href="/focus.css?v=1.8">
-<link rel="stylesheet" href="/insight.css?v=2.11">
-<script src="/insight-base.js?v=2.11" defer></script>
+<link rel="stylesheet" href="/insight.css?v=2.12">
+<script src="/insight-base.js?v=2.12" defer></script>
 <script src="/vendor/jsQR-1.4.0.js" defer></script>
-<script src="/insight-extra.js?v=2.11" defer></script>
+<script src="/insight-extra.js?v=2.12" defer></script>
 </head>
 <body>
 <div class="app" id="app">
@@ -191,7 +191,7 @@
       <div class="review-switch" role="group" aria-label="Review view"><button id="assessmentViewBtn" type="button" aria-pressed="true">Assessment</button><button id="regionViewBtn" type="button" aria-pressed="false">Regions</button></div><div id="assessmentContent"><div id="qcSummary" class="summary" hidden></div>
       <div id="modelSummary" class="summary" hidden></div><button id="reviewRegionsNow" class="action-wide" type="button">Review image regions →</button></div><div id="regionContent" hidden>
       <div class="list-heading"><h3>Regions <span id="regionCount" class="count"></span></h3><button class="text-button" type="button" id="reviewBtn">Review & export</button></div>
-      <div class="finding-controls"><label><input id="isolateBox" type="checkbox"> Selected only</label><label><input id="showBoxLabels" type="checkbox" checked> Labels</label><label><input id="allLabels" type="checkbox"> All names</label><div class="finding-step"><button id="previousFinding" type="button" aria-label="Previous finding">‹</button><span id="findingPosition" aria-live="polite">0 findings</span><button id="nextFinding" type="button" aria-label="Next finding">›</button></div><button type="button" id="rerunAnalysis" class="text-button" hidden>Run again</button><button type="button" id="compareReference" class="button subtle" hidden>Compare reference</button></div><div class="analysis-actions"><button id="refineBroad" class="text-button" type="button" hidden>Find smaller structures</button><button id="quantifyFindings" class="text-button" type="button">Count & area</button><button id="compareModels" class="text-button" type="button">Compare AI models</button></div><details id="localizationAudit" class="localization-audit" hidden><summary>Localization checks</summary><div id="localizationDetails"></div></details><div id="regionsList" class="regions-list"><p class="muted">Select Analyze image or draw an outline to begin.</p></div>
+      <div class="finding-controls"><label><input id="isolateBox" type="checkbox"> Selected only</label><label><input id="showBoxLabels" type="checkbox" checked> Labels</label><label><input id="allLabels" type="checkbox"> All names</label><div class="finding-step"><button id="previousFinding" type="button" aria-label="Previous finding">‹</button><span id="findingPosition" aria-live="polite">0 findings</span><button id="nextFinding" type="button" aria-label="Next finding">›</button></div><button type="button" id="rerunAnalysis" class="text-button" hidden>Run again</button><button id="quantifyFindings" class="text-button" type="button">Count & area</button></div><details class="finding-research"><summary>More analysis tools</summary><div class="analysis-actions"><button type="button" id="compareReference" class="text-button" hidden>Compare reference</button><button id="refineBroad" class="text-button" type="button" hidden>Find smaller structures</button><button id="compareModels" class="text-button" type="button">Compare AI models</button></div><details id="localizationAudit" class="localization-audit" hidden><summary>Localization checks</summary><div id="localizationDetails"></div></details></details><div id="regionsList" class="regions-list"><p class="muted">Select Analyze image or draw an outline to begin.</p></div>
       </div><div class="panel-footnote">AI suggestions are unvalidated. Human review is required. A gross photo alone does not establish a diagnosis.</div>
     </section>
     <section id="chatView" class="chat-view" hidden>
