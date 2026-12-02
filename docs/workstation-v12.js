@@ -7,7 +7,7 @@
 const M=window.Mopec;if(!M)return;
 const S=M.S,$=M.$,esc=M.safe,toast=M.toast;
 let dialog=null,recognizer=null,caseImageTimer=null;
-const pages={cases:'cases',case:'cases',capture:'capture',camera:'capture',analysis:'analysis','ai analysis':'analysis',
+const pages={cases:'cases',case:'cases','case list':'cases',capture:'capture',camera:'capture',analysis:'analysis','ai analysis':'analysis',
  review:'review',evidence:'review',guidance:'guidance',protocols:'guidance','grossing reference':'guidance',
  library:'library','image library':'library',models:'models','model settings':'models'};
 function parseV12Command(raw){
