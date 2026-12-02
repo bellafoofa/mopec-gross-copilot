@@ -344,9 +344,10 @@ function mergeFastRegions(existing,candidates,key,model,now,retainPending=false)
  }
  return [...existing.filter(r=>!used.has(r.id)).map(r=>r.source==='AI'&&r.status!=='Superseded'&&!preserved.includes(r)&&!(retainPending&&active.includes(r))?{...r,status:'Superseded',prior_status:r.status}:r),...next];
 }
-async function boundedInsight(path,payload,parent,ms){
+async function boundedInsight(path,payload,parent,ms,{diagnostics=false}={}){
  const child=new AbortController(),stop=()=>child.abort();if(parent.signal.aborted)stop();else parent.signal.addEventListener('abort',stop,{once:true});const timer=setTimeout(stop,ms);
- try{const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:child.signal});const value=await response.json();return response.ok?value:null;}catch{return null;}finally{clearTimeout(timer);parent.signal.removeEventListener('abort',stop);}
+ const failure=(type,error,http=0,searches=[])=>diagnostics?{status:'failed',type,error,http,searches,candidates:[],scope_excluded:[]}:null;
+ try{const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:child.signal});const value=await response.json().catch(()=>null);return response.ok&&value?value:failure(value?.type||'http_error',value?.error||'AI endpoint did not return valid data.',response.status,value?.searches||[]);}catch{return failure(child.signal.aborted?'timeout':'network_error',child.signal.aborted?'AI request reached its deadline.':'Network request failed.');}finally{clearTimeout(timer);parent.signal.removeEventListener('abort',stop);}
 }
 
 function geometryOK(x){const a=x?.box;return Array.isArray(a)&&a.length===4&&a.every(Number.isFinite)&&a[0]>=0&&a[1]>=0&&a[2]>0&&a[3]>0&&a[0]+a[2]<=1000.01&&a[1]+a[3]<=1000.01;}
@@ -444,13 +445,13 @@ async function runRefine(target){
 function localContrastProposals(){
  try{if(!window.MopecLocalizer||!state.image)return {status:'unsupported',candidates:[],reason:'Local pixel engine unavailable'};const scale=Math.min(1,480/Math.max(state.naturalWidth,state.naturalHeight)),cv=document.createElement('canvas');cv.width=Math.max(1,Math.round(state.naturalWidth*scale));cv.height=Math.max(1,Math.round(state.naturalHeight*scale));const ctx=cv.getContext('2d',{willReadFrequently:true});if(state.useProcessedForAI){const v=state.viewAdjustment;ctx.filter='brightness('+(100+v.brightness)+'%) contrast('+v.contrast+'%) saturate('+v.saturation+'%)';}ctx.drawImage(state.image,0,0,cv.width,cv.height);return window.MopecLocalizer.propose(ctx.getImageData(0,0,cv.width,cv.height).data,cv.width,cv.height);}catch{return {status:'unsupported',candidates:[],reason:'Image pixels could not be read locally'};}
 }
-function detectionDisposition(raw,previous,local){
- const cloud=Array.isArray(raw?.candidates)?fastProposals(raw.candidates):[];
- const incomplete=!raw||raw.status==='partial'||raw.searches?.some(x=>x.status==='failed'||x.invalid_count>0);
+function detectionDisposition(raw,previous){
+ const cloud=Array.isArray(raw?.candidates)?fastProposals(raw.candidates).filter(x=>x.model!=='Local pixel contrast v1'&&!String(x.target_id||'').startsWith('local_')):[];
+ const incomplete=!raw||raw.status==='failed'||raw.status==='partial'||raw.searches?.some(x=>x.status==='failed'||x.invalid_count>0);
  if(cloud.length)return {candidates:cloud,mode:'cloud',retainPending:!!incomplete};
- if(previous.length)return {candidates:[],mode:'retained',retainPending:true};
- const fallback=Array.isArray(local?.candidates)?fastProposals(local.candidates):[];
- return {candidates:fallback,mode:fallback.length?'local':'empty',retainPending:true};
+ const validPrevious=previous.filter(x=>x.model!=='Local pixel contrast v1'&&!String(x.target_id||'').startsWith('local_'));
+ if(validPrevious.length)return {candidates:[],mode:'retained',retainPending:true};
+ return {candidates:[],mode:'empty',retainPending:true};
 }
 function analyze({force=false}={}){
  permissionThen(async()=>{
@@ -466,17 +467,17 @@ function analyze({force=false}={}){
  try{
   const image=encodeImage(1280);if(!image)throw Error('Could not prepare image');
   const encodedAt=performance.now(),organ=state.entry?.kind==='catalog'?String(state.entry.organ||'Unknown'):'',source=organ?'Organ hint only: '+organ:'Unlabeled gross specimen photograph';
-  const priorRegions=state.regions.filter(r=>r.source==='AI'&&r.analysis_input===analysisKey&&!['Rejected','Superseded'].includes(r.status));
+  // Old pixel proposals are not AI detections. Keep reviewed records in audit, never show unreviewed pixel boxes as findings.
+  state.regions=state.regions.map(r=>r.source==='AI'&&(r.model==='Local pixel contrast v1'||String(r.target_id||'').startsWith('local_'))&&r.status==='Pending'?{...r,status:'Superseded',prior_status:r.status}:r);
+  const priorRegions=state.regions.filter(r=>r.source==='AI'&&r.analysis_input===analysisKey&&!['Rejected','Superseded'].includes(r.status)&&r.model!=='Local pixel contrast v1'&&!String(r.target_id||'').startsWith('local_'));
   const priorAssessment=analysisCurrent()?state.analysis.interpretation:null;
-  const raw=await boundedInsight('/api/insight/detect',{image,profile:state.localizationProfile||'morphology',organ_hint:/kidney|renal/i.test(organ)?'kidney':null},ctrl,9500);
+  const raw=await boundedInsight('/api/insight/detect',{image,profile:state.localizationProfile||'morphology',organ_hint:/kidney|renal/i.test(organ)?'kidney':null},ctrl,9500,{diagnostics:true});
   if(!current())return;
-  const local=!fastProposals(raw?.candidates||[]).length&&!priorRegions.length&&state.localizationProfile!=='renal_landmarks'?localContrastProposals():null;
-  const decision=detectionDisposition(raw,priorRegions,local);
+  const decision=detectionDisposition(raw,priorRegions);
   const detectedAt=performance.now(),result=raw&&Array.isArray(raw.candidates)?raw:{status:'partial',model:'Localization unavailable',candidates:[],searches:[],scope_excluded:[],review_budget_excluded:0,localization_error:'Cloud detector unavailable or timed out.'};
-  result.raw_candidates=result.candidates||[];result.candidates=decision.candidates;result.localization_mode=decision.mode;result.local_fallback=local?{status:local.status,reason:local.reason}:null;result.retained_count=decision.mode==='retained'?priorRegions.length:0;
-  if(decision.mode==='local')result.model='Local pixel contrast v1';
+  result.raw_candidates=result.candidates||[];result.candidates=decision.candidates;result.localization_mode=decision.mode;result.retained_count=decision.mode==='retained'?priorRegions.length:0;result.localization_error=raw?.status==='failed'?(raw.error||'Cloud localization failed.'):null;result.failure_type=raw?.type||null;
   result.crop_checks=[];result.status=decision.mode!=='cloud'||decision.retainPending?'partial':'preliminary';
-  result.localization_summary=decision.mode==='cloud'?result.candidates.length+' cloud-localized candidates for review. '+(decision.retainPending?'Incomplete search; previous findings retained.':''):decision.mode==='local'?result.candidates.length+' local contrast proposals for review. Cloud localization returned no usable coordinates; these are pixel-derived, not AI classifications.':decision.mode==='retained'?priorRegions.length+' previous proposals retained. Latest localization returned no usable coordinates; prior labels are not newly confirmed.':'No usable locations returned. '+(local?.reason||'Cloud search incomplete or no discrete feature localized.')+' This does not establish absence of a finding.';
+  result.localization_summary=decision.mode==='cloud'?result.candidates.length+' cloud-localized candidates for review. '+(decision.retainPending?'Incomplete search; previous findings retained.':''):decision.mode==='retained'?priorRegions.length+' previous AI proposals retained. '+(result.localization_error||'No new usable coordinates.'):'No new AI findings. '+(result.localization_error||'The detector returned no usable locations.')+' This does not establish absence of a finding.';
   result.morphology=result.localization_summary;result.interpretation_pending=true;
   const previous=(state.localizationRuns||[]).filter(r=>r.input_key===analysisKey&&!r.method).at(-1);result.repeatability=previous?{...repeatability(previous.displayed,result.candidates),incomplete_run:previous.status==='partial'||result.status==='partial'}:null;
   state.analysis=result;state.analysisKey=analysisKey;state.analysisLatencyMs=Math.round(detectedAt-startedAt);state.analysisTiming={encode_ms:Math.round(encodedAt-startedAt),request_ms:Math.round(detectedAt-encodedAt),parse_ms:0};
@@ -486,9 +487,9 @@ function analyze({force=false}={}){
   const selected=availableRegions().find(r=>r.id===state.selected)||availableRegions().find(r=>r.source==='AI');
   if(selected)chooseRegion(selected.id);else {state.selected=null;state.regionContextId=null;state.lastRegionId=null;syncRegionChip(null);}
   state.isolateBox=false;$('isolateBox').checked=false;setReviewView(availableRegions().length?'regions':'assessment');renderResults();openResults();draw();published=true;
-  const detectionStatus=decision.mode==='cloud'?result.candidates.length+' cloud proposals':decision.mode==='local'?result.candidates.length+' pixel proposals (cloud unavailable/empty)':decision.mode==='retained'?priorRegions.length+' previous proposals retained':'No usable locations';
+  const detectionStatus=decision.mode==='cloud'?result.candidates.length+' AI proposals':decision.mode==='retained'?priorRegions.length+' previous proposals retained · '+(result.localization_error||'no new locations'):(result.localization_error||'No usable AI locations');
   setStatus(detectionStatus+' · '+(state.analysisLatencyMs/1000).toFixed(1)+' s · assessment loading');phase='Preparing assessment';
-  const answer=await boundedInsight('/api/insight/interpret',{image:encodeImage(960),source},ctrl,15000);if(!current())return;
+  const answer=['rate_limited','not_configured'].includes(result.failure_type)?null:await boundedInsight('/api/insight/interpret',{image:encodeImage(960),source},ctrl,15000,{diagnostics:true});if(!current())return;result.interpretation_error=answer?.status==='failed'?answer.error:result.failure_type==='rate_limited'?'Skipped because the shared Cloudflare AI service is rate-limited.':null;
   result.interpretation_pending=false;
   result.interpretation=answer?.answer?{answer:String(answer.answer),sources:answer.sources||[],model:answer.model||null,type:answer.type}:priorAssessment||null;
   result.interpretation_reused=!answer?.answer&&!!priorAssessment;
@@ -560,11 +561,11 @@ function renderResults(){
  if(state.analysis){
   const a=state.analysis;
   const readable=escapeHtml(a.localization_summary||a.morphology||'No localized regions returned.');
-  if(a.searches){const r=a.repeatability;$('localizationDetails').innerHTML=(a.localization_error?'<p>'+escapeHtml(a.localization_error)+'</p>':'')+'<p>Search targets: '+a.searches.map(s=>escapeHtml(s.label)+': '+escapeHtml(s.status==='failed'?'unavailable':String(s.raw_count)+' raw candidates')).join(' · ')+'</p><p>'+((a.scope_excluded||[]).length)+' broad candidates identified before crop checking. '+a.raw_candidates.length+' discrete detector candidates · '+a.candidates.length+' initial proposals shown'+(a.refined_count?' · '+a.refined_count+' added by refinement':'')+' · '+(a.raw_candidates.filter(x=>x.crop_check==='disagrees').length)+' rejected by crop check · '+(a.review_budget_excluded||0)+' outside review budget</p><p>Automated agreement is not independent validation. Search targets are limited, not exhaustive.</p>'+(r?'<p>Repeat run: '+r.matched+' matched of '+r.previous+' previous / '+r.current+' current proposals (IoU ≥ 0.50). '+(r.mean_matched_iou===null?'No matched pair.':'Mean matched IoU: '+r.mean_matched_iou.toFixed(2))+'. '+(r.incomplete_run?'At least one run was incomplete. ':'')+'Repeatability is not accuracy.</p>':'');}
+  if(a.searches){const r=a.repeatability;$('localizationDetails').innerHTML=(a.localization_error?'<p>'+escapeHtml(a.localization_error)+'</p>':'')+'<p>Search targets: '+a.searches.map(s=>escapeHtml(s.label)+': '+escapeHtml(s.status==='failed'?(s.failure||'unavailable'):String(s.raw_count)+' raw candidates')).join(' · ')+'</p><p>'+((a.scope_excluded||[]).length)+' broad candidates identified before crop checking. '+a.raw_candidates.length+' discrete detector candidates · '+a.candidates.length+' initial proposals shown'+(a.refined_count?' · '+a.refined_count+' added by refinement':'')+' · '+(a.raw_candidates.filter(x=>x.crop_check==='disagrees').length)+' rejected by crop check · '+(a.review_budget_excluded||0)+' outside review budget</p><p>Automated agreement is not independent validation. Search targets are limited, not exhaustive.</p>'+(r?'<p>Repeat run: '+r.matched+' matched of '+r.previous+' previous / '+r.current+' current proposals (IoU ≥ 0.50). '+(r.mean_matched_iou===null?'No matched pair.':'Mean matched IoU: '+r.mean_matched_iou.toFixed(2))+'. '+(r.incomplete_run?'At least one run was incomplete. ':'')+'Repeatability is not accuracy.</p>':'');}
   const activeKey=currentAnalysisKey();
   const stale=state.analysisKey!==activeKey;
   x.innerHTML='<h3>Specimen interpretation</h3><p class="evidence-note">AI assessment · professional review required</p>'+(stale?'<p class="warning">Analysis input changed. Reanalyze before comparing.</p>':'')+'<div id="interpretationBody" class="interpretation-body"></div><div id="interpretationRefs" class="interpretation-refs"></div><details><summary>Localization summary</summary><p>'+readable+'</p></details><details><summary>Model, timing & limitations</summary><p>Localization model: '+escapeHtml(a.model||'Unknown')+'</p><p>Interpretation model: '+escapeHtml(a.interpretation?.model||'Unavailable')+'</p><p>Localization: '+(state.analysisLatencyMs?(state.analysisLatencyMs/1000).toFixed(1)+' s':'Not recorded')+'</p><p>Assessment: '+(a.interpretation_elapsed_ms?(a.interpretation_elapsed_ms/1000).toFixed(1)+' s':a.interpretation_pending?'In progress':'Not recorded')+'</p><p>Request: '+(state.analysisTiming?state.analysisTiming.request_ms+' ms':'Not measured')+'</p><p>Organ hypothesis: '+escapeHtml(a.organ_hypothesis||'Not established')+'</p><p>Confidence: not available. No held-out expert evaluation or probability calibration has been completed. Gross images alone do not establish diagnosis.</p></details>';
-  const body=$('interpretationBody');if(a.interpretation?.answer){renderChatMarkdown(body,(a.interpretation_reused?'**Previous assessment retained (not a new model result).**\n\n':'')+a.interpretation.answer);for(const ref of a.interpretation.sources||[]){const url=safeUrl(ref.source_url);if(!url)continue;const link=document.createElement('a');link.href=url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='['+(ref.reference_number||'Source')+'] '+ref.title;$('interpretationRefs').append(link);}}else body.textContent=a.interpretation_pending?'Preparing specimen assessment…':'Assessment unavailable. Retry analysis or ask Insight.';
+  const body=$('interpretationBody');if(a.interpretation?.answer){renderChatMarkdown(body,(a.interpretation_reused?'**Previous assessment retained (not a new model result).**\n\n':'')+a.interpretation.answer);for(const ref of a.interpretation.sources||[]){const url=safeUrl(ref.source_url);if(!url)continue;const link=document.createElement('a');link.href=url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='['+(ref.reference_number||'Source')+'] '+ref.title;$('interpretationRefs').append(link);}}else body.textContent=a.interpretation_pending?'Preparing specimen assessment…':a.interpretation_error||'Assessment unavailable. Retry analysis or ask Insight.';
 
  }
  $('refineBroad').hidden=!analysisCurrent()||!(state.analysis?.scope_excluded||[]).length;$('refineBroad').disabled=state.working;$('compareReference').hidden=!analysisCurrent();$('rerunAnalysis').hidden=!state.analysis;
@@ -770,7 +771,7 @@ async function send(question,attach){
   state.chatHistory=state.chatHistory.slice(-16);
   addMessage('assistant',answer,(data.sources||[]).map(src=>({...src,scope:String(src.scope||'')})),{recordId:id,model:data.model||null,question,latency:state.lastAssistantLatencyMs});
   $('chatModel').textContent=(data.model||'Research AI').replace(/^@cf\//,'');
- }catch(e){waiting.remove();if(state.chatRequest!==ctrl||state.image!==caseImage)return;if(ctrl.signal.reason==='cancel'){addMessage('assistant','Request cancelled. Existing findings are unchanged.');return;}const id='LOCAL-'+Date.now(),answer=fallback?'The live model did not finish; here is the available case evidence.\n\n'+fallback:'The live model did not return an answer. Your question is preserved; retry when the service is available.';state.chatHistory.push({role:'user',content:question,region_id:target?.id||null,region_ids:regionIds},{role:'assistant',content:answer,region_id:target?.id||null,region_ids:regionIds,model:'Local application state',id});state.chatHistory=state.chatHistory.slice(-16);addMessage('assistant',answer,[],{recordId:id,model:'Local application state',question,latency:Math.round(performance.now()-startedAt)});}
+ }catch(e){waiting.remove();if(state.chatRequest!==ctrl||state.image!==caseImage)return;if(ctrl.signal.reason==='cancel'){addMessage('assistant','Request cancelled. Existing findings are unchanged.');return;}const id='LOCAL-'+Date.now(),answer=(ctrl.signal.aborted?'The AI request timed out.':String(e.message||'The AI service is unavailable.'))+(fallback?'\n\nRecorded case evidence (not a new AI answer):\n\n'+fallback:'\n\nNo new AI interpretation was generated.');state.chatHistory.push({role:'user',content:question,region_id:target?.id||null,region_ids:regionIds},{role:'assistant',content:answer,region_id:target?.id||null,region_ids:regionIds,model:'Local application state',id});state.chatHistory=state.chatHistory.slice(-16);addMessage('assistant',answer,[],{recordId:id,model:'Local application state',question,latency:Math.round(performance.now()-startedAt)});}
  finally{clearTimeout(timer);if(state.chatRequest===ctrl){state.chatRequest=null;state.chatBusy=false;$('sendBtn').disabled=false;$('cancelChat').hidden=true;}}
 }
 
@@ -858,13 +859,10 @@ async function runGrossingTask(id){
  if(!PA_TASKS.some(t=>t[0]===id)||state.working||!analysisCurrent())return;
  const key=currentAnalysisKey(),im=state.image,ctrl=new AbortController(),start=performance.now(),task=PA_TASKS.find(t=>t[0]===id);state.working=true;state.request=ctrl;$('aiBtn').disabled=true;$('cancelAiBtn').hidden=false;setStatus('Finding '+task[1].toLowerCase()+'…');
  try{
- const image=encodeImage(1280);const raw=await boundedInsight('/api/insight/detect',{image,target_id:id},ctrl,9500);
+ const image=encodeImage(1280);const raw=await boundedInsight('/api/insight/detect',{image,target_id:id},ctrl,9500,{diagnostics:true});
  if(state.request!==ctrl||state.image!==im||currentAnalysisKey()!==key||ctrl.signal.aborted)return;
  let search=raw;
- if((!raw||!Array.isArray(raw.candidates)||!raw.candidates.length)&&id==='pa_pale'){
-  const pixel=localContrastProposals();const pale=pixel.candidates.filter(x=>x.target_id==='local_pale');if(pale.length)search={status:'partial',model:'Local pixel contrast v1',candidates:pale,scope_excluded:[]};
- }
- if(!search||!Array.isArray(search.candidates)){toast('Feature search unavailable; existing findings retained.');setStatus('Targeted search unavailable · no new findings');return;}
+ if(!search||search.status==='failed'||!Array.isArray(search.candidates)){const error=search?.error||'Feature search unavailable';toast(error+' Existing findings retained.');setStatus(error);return;}
  const result=fastProposals(search.candidates),prior=availableRegions(),added=[];
  for(const x of result){const overlap=prior.find(r=>r.box&&boxIoU(r.box,x.box)>.55);if(overlap){if(!overlap.grossing_search_matches)overlap.grossing_search_matches=[];if(!overlap.grossing_search_matches.includes(id))overlap.grossing_search_matches.push(id);continue;}
  const item={id:'PA-'+Date.now()+'-'+added.length,source:'AI',status:'Pending',label:x.label,box:[...x.box],original_box:[...x.box],model:x.model||search.model,analysis_input:key,target_id:x.target_id||id,review_tier:'uncertain',crop_check:'not_checked',rationale:x.model==='Local pixel contrast v1'?x.rationale:'Targeted grossing search; confirm tissue identity.'};added.push(item);prior.push(item);}
