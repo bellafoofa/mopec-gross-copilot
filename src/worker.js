@@ -300,6 +300,10 @@ function dedupNative(items){
  return kept;
 }
 function jpegOK(s,max=1750000){return typeof s==='string'&&s.length<=max&&/^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(s);}
+// Bound each independent native search so slow targets cannot block completed ones.
+async function timedNativeSearch(env,args,ms=6500){
+ let timer;try{return await Promise.race([Promise.resolve().then(()=>env.AI.run(LOCALIZER,args)),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('native_timeout')),ms);})]);}finally{clearTimeout(timer);}
+}
 async function detectGross(request,env){
  if(request.method!=='POST')return json({error:'POST required'},405);
  const origin=request.headers.get('Origin');if(origin&&origin!==new URL(request.url).origin)return json({error:'Same origin only'},403);
@@ -308,13 +312,13 @@ async function detectGross(request,env){
  if(!jpegOK(v?.image))return json({error:'Expected resized JPEG'},400);
  let targets=v.profile==='renal_landmarks'?LANDMARK_TARGETS:v.organ_hint==='kidney'?[...TARGETS,...RENAL_TARGETS]:TARGETS;if(v.target_id){targets=[...targets,...RENAL_TARGETS,...LANDMARK_TARGETS,...GROSSING_TARGETS].filter((t,i,a)=>t.id===v.target_id&&a.findIndex(z=>z.id===t.id)===i);if(!targets.length)return json({error:'Unsupported localization target'},400);}
  const results=await Promise.all(targets.map(async t=>{
-   try{const r=await env.AI.run(LOCALIZER,{task:'detect',image:v.image,target:t.target,max_objects:12,temperature:0,stream:false});
+   try{const r=await timedNativeSearch(env,{task:'detect',image:v.image,target:t.target,max_objects:12,temperature:0,stream:false});
      const objects=r?.objects??r?.result?.objects;if(!Array.isArray(objects))throw Error('Unexpected detector output');
      const candidates=objects.slice(0,12).map(o=>nativeBox(o)).filter(Boolean).map(box=>({target_id:t.id,label:t.label,box,scope_warning:regionScope(box,t.id),confidence:null,rationale:'Detector search target; crop review pending'}));
      return {target_id:t.id,label:t.label,status:'completed',raw_count:objects.length,invalid_count:Math.min(objects.length,12)-candidates.length,truncated:objects.length>=12,candidates};
-   }catch{return {target_id:t.id,label:t.label,status:'failed',raw_count:null,invalid_count:null,truncated:false,candidates:[]};}
+   }catch(e){return {target_id:t.id,label:t.label,status:'failed',failure:e?.message==='native_timeout'?'timeout':'provider_or_schema',raw_count:null,invalid_count:null,truncated:false,candidates:[]};}
  }));
- if(results.every(r=>r.status==='failed'))return json({error:'Native localization unavailable. No boxes generated; manual tools remain available.',type:'localizer_unavailable'},503);
+ if(results.every(r=>r.status==='failed'))return json({error:'Native localization unavailable. No cloud boxes generated.',type:'localizer_unavailable',searches:results.map(({candidates,...r})=>r)},503);
  const detected=dedupNative(results.flatMap(r=>r.candidates));const scopeExcluded=detected.filter(r=>r.scope_warning).slice(0,12);const all=detected.filter(r=>!r.scope_warning);
  // Fairly allocate the review budget across targets instead of crowding out rarer targets.
  const queues=targets.map(t=>all.filter(x=>x.target_id===t.id)),chosen=[];
