@@ -1,0 +1,466 @@
+/* Mopec Insight workstation: browser-local review, QC, segmentation and data intake.
+   Separate source labels, model suggestions, PA annotations, and expert reference standards. */
+(()=>{'use strict';
+const M=window.MopecInsightBridge;if(!M)return;
+const S=M.state,$=id=>document.getElementById(id),q=s=>document.querySelector(s),qa=s=>[...document.querySelectorAll(s)];
+const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[c]));
+const DATA_SOURCES=[
+  {title:'CDC Public Health Image Library',detail:'Public-health gross photographs. Verify individual file rights and label descriptions; source captions are not segmentation ground truth.',url:'https://phil.cdc.gov/'},
+  {title:'Wikimedia Commons · Gross pathology',detail:'Public gross photographs with per-file licensing and attribution. Heterogeneous image quality, no uniform reference masks.',url:'https://commons.wikimedia.org/wiki/Category:Gross_pathology'},
+  {title:'Ed Uthman, MD · Specimens',detail:'Pathologist-curated gross and microscopic images, generally CC BY with attribution. Check each image license and image-level labels.',url:'https://www.flickr.com/photos/euthman/sets/72057594114099781'},
+  {title:'Johns Hopkins · Surgical Pathology Photo Website',detail:'Curated, annotated gross specimen teaching images. Educational reference; automated training and bulk redistribution rights must be requested.',url:'https://apps.pathology.jhu.edu/specimen-images/'},
+  {title:'GrandQC reference masks · H&E whole-slide QC',detail:'Research benchmark for histology artifact segmentation, not a gross photography dataset. Useful for QC methodology, not direct gross-image validation.',url:'https://www.nature.com/articles/s41467-024-54769-y'}
+];
+const REFERENCES=[
+ {title:'Digital Pathology Association · AI Validation Recommendations (2026)',detail:'Reference standards, human-review roles and validation scope.',url:'https://journals.sagepub.com/doi/full/10.1177/2993091X261455975'},
+ {title:'CLAIM 2024 · Medical Imaging AI Reporting Checklist',detail:'Reference standard design, internal/external testing, model transparency.',url:'https://pubs.rsna.org/doi/10.1148/ryai.240300'},
+ {title:'STARD-AI (2025) · Diagnostic accuracy reporting',detail:'Patient selection, device acquisition, annotation, splits, performance reporting.',url:'https://www.nature.com/articles/s41591-025-03953-8'},
+ {title:'GrandQC (2025) · Image artifact detection',detail:'Quality-control research on whole-slide histology; not yet validated on gross photographs.',url:'https://www.nature.com/articles/s41467-024-54769-y'},
+ {title:'MedSAM (2024) · Promptable medical segmentation',detail:'Strong published baseline on several modalities; requires target-domain validation for gross photographs.',url:'https://www.nature.com/articles/s41467-024-44824-z'},
+ {title:'FDA · Transparent AI-enabled medical-device design',detail:'Human–AI team, intended use, risks and meaningful performance information.',url:'https://www.fda.gov/medical-devices/artificial-intelligence-enabled-medical-devices/transparency-machine-learning-enabled-medical-devices-guiding-principles'},
+ {title:'CAP · Cancer protocol usage & licensing',detail:'Institution-specific approved versions and permission required for AI ingestion.',url:'https://www.cap.org/protocols-and-guidelines/cancer-protocols/current-cancer-protocols/'}
+];
+let view='capture', extTool=null,mask=null,maskWidth=0,maskHeight=0,overlay=null,overlayCtx=null;
+let paint=null,dragBox=null,qcHotspots=[],manualQuality=null,manifest=null,manifestAudit=null,originalPreview=false;
+let qrStream=null,qrTimer=0,qrScannerBusy=false,lastImageId=null;
+function status(text){M.setStatus(text);}
+function toast(t){M.toast(t);}
+function selectView(name){
+ view=name;
+ qa('.nav-link[data-view]').forEach(b=>{const a=b.dataset.view===name;b.classList.toggle('active',a);b.setAttribute('aria-current',a?'page':'false');});
+ const inspector=$('inspector'),active=['quality','preprocess','vision','dataset','reference','review','resources'].includes(name);
+ inspector.hidden=!active;
+ qa('[data-inspector]').forEach(el=>el.hidden=el.dataset.inspector!==name);
+ const titles={quality:['IMAGE QC','Image quality'],preprocess:['IMAGE PREPARATION','Preprocessing'],vision:['COMPUTER VISION','AI analysis & annotation'],dataset:['DATA CURATION','Dataset quality'],reference:['MODEL DEVELOPMENT','Ground truth & training'],review:['HUMAN VERIFICATION','Review & export'],resources:['DOCUMENT LIBRARY','Reference library']};
+ if(active){$('inspectorEyebrow').textContent=titles[name][0];$('inspectorTitle').textContent=titles[name][1];}
+ $('leftNav').classList.remove('open');M.resize();renderPanel();redrawOverlay();
+}
+function renderPanel(){
+ if(view==='quality')renderQuality();
+ if(view==='dataset')renderDataset();
+ if(view==='reference')renderReference();
+ if(view==='review')renderReview();
+ if(view==='vision')renderClassification();
+ if(view==='preprocess')renderPreprocess();
+}
+function currentId(){return S.entry?.id||null;}
+function newImageLoaded(){
+ if(!S.image||lastImageId===currentId())return;
+ lastImageId=currentId();mask=null;qcHotspots=[];manualQuality=null;
+ S.humanClassification=null;S.qcDecision=null;S.viewAdjustment={brightness:0,contrast:100,saturation:100};
+ S.previewProcessed=false;S.useProcessedForAI=false;
+ for(const [id,v] of [['brightness',0],['contrast',100],['saturation',100]])$(id).value=v;
+ $('previewProcessed').checked=false;$('useProcessedForAI').checked=false;
+ maskCanvas();redrawOverlay();renderPanel();
+ if($('sidePanel').hidden)$('clippyBtn').click();
+}
+function maskCanvas(){
+ if(!S.image){mask=null;return;}
+ const fact=Math.min(1,1440/Math.max(S.naturalWidth,S.naturalHeight));
+ maskWidth=Math.max(1,Math.round(fact*S.naturalWidth));
+ maskHeight=Math.max(1,Math.round(fact*S.naturalHeight));
+ mask=document.createElement('canvas');mask.width=maskWidth;mask.height=maskHeight;
+}
+function maskHasPaint(){
+ if(!mask)return false;
+ const d=mask.getContext('2d',{willReadFrequently:true}).getImageData(0,0,maskWidth,maskHeight).data;
+ for(let i=3;i<d.length;i+=16)if(d[i]>40)return true;
+ return false;
+}
+function redrawOverlay(){
+ const e=$('annotationOverlay');if(!e||!S.image){if(e)e.getContext('2d').clearRect(0,0,e.width,e.height);return;}
+ const r=e.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2);
+ const cw=Math.max(1,Math.round(r.width*dpr)),ch=Math.max(1,Math.round(r.height*dpr));
+ if(e.width!==cw||e.height!==ch){e.width=cw;e.height=ch;}
+ const g=M.geom(),c=e.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,r.width,r.height);
+ if(mask){c.save();c.globalAlpha=.62;c.drawImage(mask,g.x,g.y,g.width,g.height);c.restore();}
+ if(qcHotspots.length&&$('showQualityRegions').checked){
+   c.save();c.strokeStyle='#f9b253';c.fillStyle='#f6a23d25';c.setLineDash([7,5]);c.lineWidth=2;
+   for(const [nx,ny,nw,nh] of qcHotspots){const x=g.x+nx*g.width,y=g.y+ny*g.height,w=nw*g.width,h=nh*g.height;
+     c.strokeRect(x,y,w,h);c.fillRect(x,y,w,h);}
+   c.restore();
+ }
+ if(dragBox){const a=dragBox.a,b=dragBox.b||a;
+  c.save();c.setLineDash([6,4]);c.strokeStyle='#d7e767';c.lineWidth=2;
+  c.strokeRect(g.x+Math.min(a.x,b.x)*g.scale,g.y+Math.min(a.y,b.y)*g.scale,
+    Math.abs(a.x-b.x)*g.scale,Math.abs(a.y-b.y)*g.scale);c.restore();}
+}
+function selectExtraTool(name){
+ if(!S.image){toast('Select or import a specimen image first.');return;}
+ extTool=extTool===name?null:name;
+ if(extTool){M.setTool('move');S.tool=extTool;}
+ else M.setTool('move');
+ qa('[data-ext-tool]').forEach(b=>{const a=b.dataset.extTool===extTool;b.classList.toggle('active',a);b.setAttribute('aria-pressed',String(a));});
+ qa('[data-tool]').forEach(b=>{if(extTool){b.classList.remove('active');b.setAttribute('aria-pressed','false');}});
+ $('measureHint').textContent=extTool==='brush'?'Drag to paint a segmentation region · touch/pencil supported'
+   :extTool==='erase'?'Drag to erase from the segmentation mask'
+   :extTool==='detect'?'Drag to define a feature detection box'
+   :extTool==='wand'?'Select a point to grow a similar-color region; inspect the mask carefully':'';
+ const cv=$('imageCanvas');cv.style.cursor=extTool==='detect'||extTool==='wand'?'crosshair':extTool?'cell':'grab';
+}
+function maskPoint(p){return {x:p.x*maskWidth/S.naturalWidth,y:p.y*maskHeight/S.naturalHeight};}
+function paintTo(p,starting){
+ const cp=maskPoint(p),c=mask.getContext('2d');
+ c.save();c.globalCompositeOperation=extTool==='erase'?'destination-out':'source-over';
+ c.strokeStyle='rgba(50,211,197,.92)';c.fillStyle='rgba(50,211,197,.92)';
+ c.lineCap='round';c.lineJoin='round';c.lineWidth=Number($('brushSize').value)*2*maskWidth/S.naturalWidth;
+ if(starting){c.beginPath();c.arc(cp.x,cp.y,Math.max(1,c.lineWidth/2),0,2*Math.PI);c.fill();}
+ else if(paint){const prev=maskPoint(paint);c.beginPath();c.moveTo(prev.x,prev.y);c.lineTo(cp.x,cp.y);c.stroke();}
+ c.restore();paint=p;redrawOverlay();
+}
+function growAt(p){
+ if(!mask||!S.image)return;
+ const max=600,fact=Math.min(1,max/Math.max(S.naturalWidth,S.naturalHeight));
+ const w=Math.max(1,Math.round(S.naturalWidth*fact)),h=Math.max(1,Math.round(S.naturalHeight*fact));
+ const c=document.createElement('canvas');c.width=w;c.height=h;
+ const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(S.image,0,0,w,h);
+ const pixels=g.getImageData(0,0,w,h).data;
+ const seedX=Math.max(0,Math.min(w-1,Math.round(p.x*fact))),seedY=Math.max(0,Math.min(h-1,Math.round(p.y*fact)));
+ const start=seedY*w+seedX,si=start*4;const r=pixels[si],gr=pixels[si+1],b=pixels[si+2];
+ const tol=Number($('wandTolerance').value)*2.8,limit=Math.floor(w*h*.48);
+ const seen=new Uint8Array(w*h),selected=new Uint8Array(w*h),queue=new Int32Array(w*h);
+ let head=0,tail=1,border=0;queue[0]=start;seen[start]=1;
+ while(head<tail&&tail<limit){
+  const i=queue[head++],j=i*4;
+  const dr=pixels[j]-r,dg=pixels[j+1]-gr,db=pixels[j+2]-b;
+  if(Math.sqrt(dr*dr+dg*dg+db*db)>tol)continue;
+  selected[i]=1;const x=i%w,y=(i/w)|0;
+  if(x===0||x===w-1||y===0||y===h-1)border++;
+  const neighbors=[x>0?i-1:-1,x<w-1?i+1:-1,y>0?i-w:-1,y<h-1?i+w:-1];
+  for(const n of neighbors){if(n>=0&&!seen[n]){seen[n]=1;queue[tail++]=n;if(tail>=limit)break;}}
+ }
+ if(border>15||tail>=limit){toast('Color selection reached the background or image boundary. Use lower sensitivity or a manual brush.');return;}
+ const cm=document.createElement('canvas');cm.width=w;cm.height=h;
+ const m=cm.getContext('2d');const img=m.createImageData(w,h);
+ let pixelsN=0;for(let i=0;i<selected.length;i++)if(selected[i]){
+  const k=i*4;img.data[k]=50;img.data[k+1]=211;img.data[k+2]=197;img.data[k+3]=235;pixelsN++;
+ }
+ if(pixelsN<8){toast('No coherent area selected. Choose another seed or increase sensitivity.');return;}
+ m.putImageData(img,0,0);
+ mask.getContext('2d').drawImage(cm,0,0,maskWidth,maskHeight);
+ redrawOverlay();
+ toast('Color-based region created ('+pixelsN+' screen pixels). Manually refine; this is not trained segmentation.');
+}
+function inputStart(e){
+ if(!extTool||!S.image)return;
+ const p=M.point(e);if(!p.within)return;
+ e.preventDefault();e.stopImmediatePropagation();
+ try{$('imageCanvas').setPointerCapture(e.pointerId);}catch{}
+ if(extTool==='brush'||extTool==='erase'){paint=null;paintTo(p,true);}
+ if(extTool==='detect'){dragBox={a:p,b:p};redrawOverlay();}
+ if(extTool==='wand'){growAt(p);}
+}
+function inputMove(e){
+ if(!extTool||!S.image)return;
+ if(!paint&&!dragBox)return;
+ e.preventDefault();e.stopImmediatePropagation();
+ const p=M.point(e);
+ if(extTool==='brush'||extTool==='erase')paintTo(p,false);
+ if(extTool==='detect'&&dragBox){dragBox.b=p;redrawOverlay();}
+}
+function inputEnd(e){
+ if(!extTool||!S.image)return;
+ e.preventDefault();e.stopImmediatePropagation();
+ if(extTool==='detect'&&dragBox){
+  const b=M.point(e),a=dragBox.a;dragBox=null;
+  const x=Math.max(0,Math.min(a.x,b.x)),y=Math.max(0,Math.min(a.y,b.y));
+  const w=Math.min(S.naturalWidth-x,Math.abs(a.x-b.x)),h=Math.min(S.naturalHeight-y,Math.abs(a.y-b.y));
+  if(w>=6&&h>=6){
+   const box=[1000*x/S.naturalWidth,1000*y/S.naturalHeight,1000*w/S.naturalWidth,1000*h/S.naturalHeight].map(z=>+z.toFixed(2));
+   S.regions.push({id:'MAN-'+Date.now(),label:$('annotationLabel').value.trim()||'Visible region',rationale:'Human-drawn bounding box; class and pathology require verification.',box,status:'Pending',source:'Manual'});
+   M.draw();M.renderResults();status('Manual detection box added. Verify the label and geometry.');}
+ }
+ paint=null;
+ redrawOverlay();
+}
+function processMaskExport(){
+ if(!S.image){toast('Load an image first.');return;}
+ if(!maskHasPaint()){toast('Paint or select a region before exporting a mask.');return;}
+ if(S.naturalWidth*S.naturalHeight>16e6){toast('High-resolution mask export needs offline tiled processing.');return;}
+ const target=document.createElement('canvas');target.width=S.naturalWidth;target.height=S.naturalHeight;
+ const c=target.getContext('2d',{willReadFrequently:true});
+ c.imageSmoothingEnabled=false;c.drawImage(mask,0,0,S.naturalWidth,S.naturalHeight);
+ const img=c.getImageData(0,0,target.width,target.height);
+ for(let i=0;i<img.data.length;i+=4){const a=img.data[i+3]>70?255:0;
+  img.data[i]=a;img.data[i+1]=a;img.data[i+2]=a;img.data[i+3]=255;}
+ c.putImageData(img,0,0);
+ target.toBlob(blob=>{if(!blob){toast('Mask generation failed');return;}
+  const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download='mopec-'+currentId()+'-candidate-mask.png';a.click();setTimeout(()=>URL.revokeObjectURL(u),2000);
+  toast('Candidate binary mask exported. Independent reference review remains required.');
+ },'image/png');
+}
+function renderPreprocess(){
+ const v=S.viewAdjustment;
+ for(const [id,key,suffix] of [['brightness','brightness',''],['contrast','contrast','%'],['saturation','saturation','%']]){
+  $(id).value=v[key];$(id+'Val').textContent=v[key]+suffix;
+ }
+ $('previewProcessed').checked=S.previewProcessed;
+ $('useProcessedForAI').checked=S.useProcessedForAI;
+ $('preprocessStatus').textContent=S.useProcessedForAI?'AI analysis will use an adjusted copy; original preserved.':'Original source preserved · AI defaults to original';
+}
+function wirePreprocess(){
+ for(const id of ['brightness','contrast','saturation'])$(id).oninput=()=>{
+  S.viewAdjustment[id]=Number($(id).value);S.previewProcessed=true;$('previewProcessed').checked=true;renderPreprocess();M.draw();redrawOverlay();
+ };
+ $('previewProcessed').onchange=()=>{S.previewProcessed=$('previewProcessed').checked;M.draw();};
+ $('useProcessedForAI').onchange=()=>{S.useProcessedForAI=$('useProcessedForAI').checked;renderPreprocess();};
+ $('resetAdjustments').onclick=()=>{S.viewAdjustment={brightness:0,contrast:100,saturation:100};S.previewProcessed=false;S.useProcessedForAI=false;renderPreprocess();M.draw();};
+ const compare=$('compareOriginal');const down=()=>{originalPreview=S.previewProcessed;S.previewProcessed=false;M.draw();};
+ const up=()=>{S.previewProcessed=originalPreview;M.draw();};
+ compare.addEventListener('pointerdown',down);['pointerup','pointercancel','pointerleave'].forEach(event=>compare.addEventListener(event,up));
+ compare.addEventListener('keydown',e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();down();}});
+ compare.addEventListener('keyup',up);
+}
+function detailedQuality(){
+ if(!S.image)return;
+ if(!S.qc)M.qc();
+ const base=S.qc;
+ const c=document.createElement('canvas');const f=Math.min(1,400/Math.max(S.naturalWidth,S.naturalHeight));const w=Math.max(1,Math.round(S.naturalWidth*f)),h=Math.max(1,Math.round(S.naturalHeight*f));
+ c.width=w;c.height=h;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(S.image,0,0,w,h);
+ const p=g.getImageData(0,0,w,h).data;
+ const grid=5,means=[],hotspots=[],cellCounts=[];
+ for(let y=0;y<grid;y++)for(let x=0;x<grid;x++){
+  let count=0,sum=0,bright=0,neutral=0;
+  const x0=Math.round(x*w/grid),x1=Math.round((x+1)*w/grid),y0=Math.round(y*h/grid),y1=Math.round((y+1)*h/grid);
+  for(let yy=y0;yy<y1;yy++)for(let xx=x0;xx<x1;xx++){
+    const i=(yy*w+xx)*4,r=p[i],gr=p[i+1],b=p[i+2],lum=.2126*r+.7152*gr+.0722*b;
+    sum+=lum;count++;if(lum>246){bright++;if(Math.max(r,gr,b)-Math.min(r,gr,b)<28)neutral++;}
+  }
+  means.push(sum/Math.max(1,count));cellCounts.push(bright/Math.max(1,count));
+  // Spatial cue only. Light background can cause false positives, and tissue glare can be darker.
+  if(bright/count>.11&&neutral/count>.075)hotspots.push([x/grid,y/grid,1/grid,1/grid]);
+ }
+ const sorted=[...means].sort((a,b)=>a-b);
+ const spread=+(sorted[sorted.length-2]-sorted[1]).toFixed(1);
+ const flags=[];
+ if(S.naturalWidth<700||S.naturalHeight<480)flags.push('Resolution: low source dimensions; confirm details before accepting');
+ if(base.bright_fraction>5)flags.push('Bright clipping: retake with altered illumination if tissue is obscured');
+ if(base.dark_fraction>30)flags.push('Dark clipping: improve illumination or exposure');
+ if(base.laplacian_variance<35)flags.push('Focus proxy: low edge information; check at full resolution');
+ if(spread>68)flags.push('Lighting: substantial tile-to-tile brightness differences');
+ if(hotspots.length)flags.push('Potential reflective highlights: inspect highlighted tiles');
+ qcHotspots=hotspots;
+ S.insightQc={flags,lighting_spread:spread,highlight_tiles:hotspots.length,method:'heuristic_5x5_tile_screen_not_clinically_validated',
+   image_source:'original',reviewer_action_required:true,checked_at:new Date().toISOString()};
+ renderQuality();redrawOverlay();
+}
+function renderQuality(){
+ const b=$('qualityScore'),d=$('qualityDetails');
+ if(!S.qc){b.textContent='NOT ASSESSED';b.className='quality-status';d.textContent='Run QC to check visible technical features. You must also review framing, scale, labels, color fidelity, completeness and orientation.';return;}
+ const x=S.insightQc||{flags:S.qc.flags||[],lighting_spread:null,highlight_tiles:0},q=S.qc;
+ b.textContent=x.flags.length?'REVIEW REQUIRED · '+x.flags.length+' technical prompt(s)':'SCREENED · visual reviewer check still required';
+ b.className='quality-status '+(x.flags.length?'warn':'ok');
+ d.innerHTML='<div class="metric"><span>Image dimensions</span><b>'+q.dimensions.join(' × ')+' px</b></div>'+
+ '<div class="metric"><span>Bright / dark clipped</span><b>'+q.bright_fraction+'% / '+q.dark_fraction+'%</b></div>'+
+ '<div class="metric"><span>Focus/edge indicator</span><b>'+q.laplacian_variance+'</b></div>'+
+ '<div class="metric"><span>Lighting spread</span><b>'+(x.lighting_spread??'not measured')+'</b></div>'+
+ '<div class="metric"><span>Potential glare tiles</span><b>'+(x.highlight_tiles??0)+'</b></div>'+
+ (x.flags.length?'<h3>Technical review prompts</h3><ul>'+x.flags.map(f=>'<li>'+safe(f)+'</li>').join('')+'</ul>':
+ '<p>No automated screen flags. Glare, blur, color cast, obstructions and missing anatomy can still be present.</p>')+
+ '<small>Unvalidated pixel heuristics; not an automatic clinical accept/reject.</small>';
+ const qc=S.qcDecision;
+ $('qualityDisposition').textContent=qc?'Operator decision: '+qc.status+' · '+(qc.reason||'no note supplied'):'No reviewer decision recorded.';
+}
+function qualityDecision(value){
+ if(!S.image){toast('Open a source image before reviewing QC.');return;}
+ if(!S.qc){toast('Run QC before recording a disposition.');return;}
+ if(value!=='accepted'&&!$('qualityNote').value.trim()){toast('Provide a brief reason before flagging or excluding.');return;}
+ S.qcDecision={status:value,reason:$('qualityNote').value.slice(0,500),operator_attested:true,expert_credentials_verified:false,
+    time:new Date().toISOString(),source_image_id:currentId(),source_preserved:true};
+ renderQuality();toast(value==='accepted'?'Reviewer disposition recorded.':'Image flagged; original preserved, not removed from case history.');
+}
+function sourcesHtml(items){
+ return items.map(s=>'<a href="'+s.url+'" target="_blank" rel="noopener noreferrer"><strong>'+safe(s.title)+'</strong><small>'+safe(s.detail)+'</small></a>').join('');
+}
+function renderDataset(){
+ const catalog=S.catalog||[];
+ $('datasetStats').textContent=catalog.length+' public gross-photo examples · not independently segmentation-labeled · permission must be checked per source';
+ if(manifestAudit){
+  const m=manifestAudit;
+  $('datasetChecks').innerHTML='<strong>'+m.rows+' records · '+m.errors.length+' problem(s) · '+m.warnings.length+' warning(s)</strong>'+
+  '<p>Split overlap: '+m.overlapping_cases+' · Mask labels pending independent review: '+m.masks_unverified+'</p>'+
+  (m.errors.length?'<ul>'+m.errors.slice(0,8).map(z=>'<li>'+safe(z)+'</li>').join('')+'</ul>':'')+
+  (m.warnings.length?'<ul>'+m.warnings.slice(0,5).map(z=>'<li>'+safe(z)+'</li>').join('')+'</ul>':'');
+ }
+}
+function auditManifest(rows){
+ const problems=[],warnings=[],cases=new Map(),bySource=new Set(),byFingerprint=new Map();
+ let unverified=0,dups=0,missingSources=0;
+ rows.forEach((r,i)=>{
+   if(!r||typeof r!=='object'){problems.push('Row '+(i+1)+' is not an object');return;}
+   const id=String(r.case_id||r.caseId||'').trim();
+   const split=String(r.split||'').toLowerCase();
+   const imageKey=String(r.image||r.image_url||r.source_url||'').trim();
+   if(!id)problems.push('Row '+(i+1)+': missing anonymous case_id');
+   if(!imageKey){problems.push('Row '+(i+1)+': missing image path');missingSources++;}
+   if(!r.license)warnings.push('Row '+(i+1)+': unspecified license/rights');
+   if(!r.source_url)warnings.push('Row '+(i+1)+': missing provenance link');
+   if(!r.width||!r.height)warnings.push('Row '+(i+1)+': pixel dimensions unknown');
+   if(!r.sha256)warnings.push('Row '+(i+1)+': no immutable file hash');
+   if(!['train','validation','test'].includes(split))problems.push('Row '+(i+1)+': split not defined');
+   if(id){if(cases.has(id)&&cases.get(id)!==split)problems.push('Case '+id+' appears in '+cases.get(id)+' and '+split);else cases.set(id,split);}
+   if(imageKey&&bySource.has(imageKey)){dups++;warnings.push('Duplicate image source: '+imageKey.slice(0,80));}
+   if(imageKey)bySource.add(imageKey);
+   if(r.sha256){if(byFingerprint.has(r.sha256)&&byFingerprint.get(r.sha256)!==id)warnings.push('Same image hash used for multiple case IDs');byFingerprint.set(r.sha256,id);}
+   if(r.mask&&!(r.expert_review==='reviewed'||r.annotation_status==='reviewed'))unverified++;
+   if(r.mask&&r.mask_sha256===undefined)warnings.push('Row '+(i+1)+': reference mask fingerprint missing');
+ });
+ return {checked_at:new Date().toISOString(),rows:rows.length,errors:problems,warnings,
+  overlapping_cases:problems.filter(z=>z.includes('appears in')).length,
+  masks_unverified:unverified,duplicate_sources:dups,missing_images:missingSources,
+  training_ready:false,
+  note:'Metadata-only audit; cannot confirm image bytes, license permission, expert qualifications, masks, de-identification or clinical accuracy.'};
+}
+function auditCatalog(){
+ const arr=(S.catalog||[]).map(x=>({case_id:'PUBLIC-'+x.id,image:x.url,source_url:x.url,license:x.license,
+    organ:x.organ,split:null,expert_review:'not reviewed'}));
+ manifestAudit=auditManifest(arr);
+ // Missing splits and expert masks on a teaching catalog are expected and important.
+ renderDataset();toast('Catalog metadata audited. Public teaching images are NOT a verified training set.');
+}
+function manifestFile(file){
+ if(!file)return;
+ if(file.size>1_500_000){toast('Manifest must be under 1.5 MB.');return;}
+ const rd=new FileReader();rd.onload=()=>{
+  try{
+   const body=JSON.parse(String(rd.result));
+   const rows=Array.isArray(body)?body:Array.isArray(body.cases)?body.cases:Array.isArray(body.records)?body.records:null;
+   if(!rows||!rows.length)throw Error('Expected an array, cases, or records array');
+   manifest=rows;manifestAudit=auditManifest(rows);renderDataset();toast('Manifest reviewed locally. '+manifestAudit.errors.length+' issue(s) found.');
+  }catch(e){toast('Unable to read manifest: '+e.message);}
+ };rd.readAsText(file);
+}
+function renderReference(){
+ const maskLoaded=S.refFile?'User-supplied mask, provenance not independently checked':'No independent reference mask loaded';
+ $('referenceState').textContent=maskLoaded+' · '+(S.manual.length+' manually drawn contour(s), '+S.regions.length+' rectangular proposal(s)');
+}
+function renderReview(){
+ const ids=[...S.regions,...S.manual];
+ $('reviewSnapshot').innerHTML='<div class="metric"><span>Case ID</span><b>'+safe(currentId()||'none')+'</b></div>'+
+ '<div class="metric"><span>Regions</span><b>'+ids.length+'</b></div>'+
+ '<div class="metric"><span>Accepted</span><b>'+ids.filter(x=>x.status==='Accepted').length+'</b></div>'+
+ '<div class="metric"><span>Pending review</span><b>'+ids.filter(x=>x.status==='Pending').length+'</b></div>'+
+ '<div class="metric"><span>Image QC</span><b>'+safe(S.qcDecision?.status||'Not reviewed')+'</b></div>'+
+ '<div class="metric"><span>Segmentation overlay</span><b>'+(maskHasPaint()?'Manual candidate':'None')+'</b></div>'+
+ '<p>Model predictions, manual corrections and external reference labels remain separate in exports.</p>';
+}
+function renderClassification(){
+ const c=S.humanClassification;$('classificationStatus').textContent=c?
+  'Human reviewer selected: '+c.organ+' · '+c.finding+' (reviewer credentials not verified)':
+  'No human classification recorded. Source captions and AI hypotheses are not reference standards.';
+}
+function saveClass(){
+ if(!S.image){toast('Open a specimen first.');return;}
+ const organ=$('organClass').value,finding=$('visualClass').value;
+ if(!organ&&!finding){toast('Select at least one category.');return;}
+ S.humanClassification={organ:organ||'unverified',finding:finding||'unspecified',human_review:true,reviewer_verified:false,time:new Date().toISOString()};
+ renderClassification();toast('Human-supplied category recorded separately from model prediction.');
+}
+function stopQr(){
+ if(qrTimer)cancelAnimationFrame(qrTimer);qrTimer=0;
+ if(qrStream){qrStream.getTracks().forEach(t=>t.stop());qrStream=null;}
+ const v=$('qrVideo');v.pause();v.srcObject=null;v.hidden=true;
+ qrScannerBusy=false;
+}
+function openQr(){
+ $('qrDialog').showModal();$('qrStatus').textContent='Scan a DEMO code, or use a keyboard/USB QR scanner. Hospital-case lookup is not connected.';
+ $('qrManual').focus();
+}
+function parseDemoCode(value){
+ const raw=String(value||'').trim();
+ let id=null;
+ if(/^DEMO:/i.test(raw))id=raw.slice(5);
+ if(/^mopec-demo:/i.test(raw))id=raw.slice(11);
+ try{const u=new URL(raw);if(u.origin===location.origin&&u.searchParams.has('case'))id=u.searchParams.get('case');}catch{}
+ if(!id||!S.catalog.some(v=>v.id===id))return null;
+ return id;
+}
+function acceptQr(raw){
+ const id=parseDemoCode(raw);
+ if(!id){$('qrStatus').textContent='Only approved DEMO specimen IDs in the public catalog can be opened here. No patient/LIS access.';return;}
+ stopQr();$('qrDialog').close();$('specimenSelect').value=id;
+ $('specimenSelect').dispatchEvent(new Event('change',{bubbles:true}));
+ selectView('capture');toast('Opened linked public demo specimen. No clinical case record was retrieved.');
+}
+async function startQr(){
+ if(!navigator.mediaDevices?.getUserMedia){$('qrStatus').textContent='Camera unavailable. Use a keyboard/USB scanner or enter DEMO:id.';return;}
+ if(typeof BarcodeDetector==='undefined'){$('qrStatus').textContent='This browser does not support native QR decoding. Use keyboard/USB scanner or a supported mobile browser.';return;}
+ try{
+  qrStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});
+  const v=$('qrVideo');v.hidden=false;v.srcObject=qrStream;await v.play();
+  const det=new BarcodeDetector({formats:['qr_code']});let last=0;
+  async function tick(time){
+   if(!qrStream)return;
+   if(time-last>430&&!qrScannerBusy){last=time;qrScannerBusy=true;
+     try{const results=await det.detect(v);if(results?.length){acceptQr(results[0].rawValue);return;}}
+     catch(e){$('qrStatus').textContent='Could not decode this image. Try closer/farther or enter the code manually.';}
+     finally{qrScannerBusy=false;}
+   }
+   if(qrStream)qrTimer=requestAnimationFrame(tick);
+  }
+  qrTimer=requestAnimationFrame(tick);
+  $('qrStatus').textContent='Camera active. Align the whole QR code within the view.';
+ }catch(e){stopQr();$('qrStatus').textContent='Camera permission denied or unavailable. Manual scanner entry remains supported.';}
+}
+function init(){
+ overlay=$('annotationOverlay');overlayCtx=overlay.getContext('2d');
+ const cv=$('imageCanvas');cv.addEventListener('pointerdown',inputStart,true);cv.addEventListener('pointermove',inputMove,true);
+ cv.addEventListener('pointerup',inputEnd,true);cv.addEventListener('pointercancel',inputEnd,true);
+ qa('[data-ext-tool]').forEach(b=>b.onclick=()=>{selectExtraTool(b.dataset.extTool);selectView('vision');});
+ qa('[data-tool]').forEach(b=>b.addEventListener('click',()=>{
+  extTool=null;qa('[data-ext-tool]').forEach(t=>{t.classList.remove('active');t.setAttribute('aria-pressed','false');});
+  setTimeout(()=>{updatePolygonButtons();redrawOverlay();},10);
+ }));
+ const updatePolygonButtons=()=>{
+  const active=S.tool==='polygon'&&!!S.image;
+  $('finishOutlineBtn').hidden=!active;$('cancelOutlineBtn').hidden=!active;
+ };
+ $('finishOutlineBtn').onclick=()=>{M.finishOutline();updatePolygonButtons();};
+ $('cancelOutlineBtn').onclick=()=>{S.drawing=[];M.setTool('move');M.draw();updatePolygonButtons();};
+ $('undoBtn').addEventListener('click',()=>setTimeout(()=>{updatePolygonButtons();redrawOverlay();},20));
+ qa('.nav-link[data-view]').forEach(b=>b.onclick=()=>selectView(b.dataset.view));
+ $('sidebarHelp').onclick=()=>M.helpDialog();
+ $('closeInspector').onclick=()=>selectView('capture');
+ $('navToggle').onclick=()=>$('leftNav').classList.toggle('open');
+ $('assistantDock').onclick=()=>{if($('sidePanel').hidden)$('clippyBtn').click();else if($('chatView').hidden)$('clippyBtn').click();};
+ $('scanCase').onclick=openQr;$('caseQrInline').onclick=openQr;
+ $('closeQr').onclick=()=>{stopQr();$('qrDialog').close();};$('startQrCamera').onclick=startQr;
+ $('stopQrCamera').onclick=stopQr;
+ $('qrDialog').addEventListener('close',stopQr);
+ $('resolveQr').onclick=()=>acceptQr($('qrManual').value);
+ $('qrManual').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();acceptQr(e.target.value);}};
+ $('qualityScan').onclick=()=>{if(!S.image)return toast('Open an image first.');M.qc();detailedQuality();};
+ $('qcBtn').addEventListener('click',()=>{selectView('quality');setTimeout(detailedQuality,20);});
+ $('showQualityRegions').onchange=redrawOverlay;
+ qa('[data-qc-decision]').forEach(b=>b.onclick=()=>qualityDecision(b.dataset.qcDecision));
+ wirePreprocess();
+ $('analysisNow').onclick=()=>$('aiBtn').click();
+ $('brushSize').oninput=()=>$('brushVal').textContent=$('brushSize').value+' px';
+ $('wandTolerance').oninput=()=>$('wandVal').textContent=$('wandTolerance').value;
+ $('clearMask').onclick=()=>{if(!mask)return;if(maskHasPaint()&&!confirm('Clear the current manual segmentation overlay?'))return;
+   mask.getContext('2d').clearRect(0,0,maskWidth,maskHeight);redrawOverlay();toast('Manual paint mask cleared.');};
+ $('exportMaskCombined').onclick=processMaskExport;
+ $('saveClassification').onclick=saveClass;
+ $('datasetSources').innerHTML=sourcesHtml(DATA_SOURCES);
+ $('referenceResources').innerHTML=sourcesHtml(REFERENCES);
+ $('datasetAudit').onclick=auditCatalog;
+ $('manifestFile').onchange=e=>manifestFile(e.target.files?.[0]);
+ $('auditManifest').onclick=()=>{if(!manifest)return toast('Import a JSON manifest first.');manifestAudit=auditManifest(manifest);renderDataset();};
+ $('exportDatasetAudit').onclick=()=>{if(!manifestAudit)return toast('Run a dataset audit first.');M.downloadJson('mopec-dataset-screen.json',manifestAudit);};
+ $('openTrainingDialog').onclick=()=>M.trainingDialog();
+ $('downloadHandoff').onclick=()=>{if(!S.image)return toast('Open a case first.');
+  const record=M.buildRecord();record.insight={qc_disposition:S.qcDecision,classification:S.humanClassification,enhancement:S.viewAdjustment,
+   browser_segmentation_mask_present:maskHasPaint(),mask_not_expert_ground_truth:true};M.downloadJson('mopec-insight-case.json',record);};
+ $('reviewAndExport').onclick=()=>M.reviewDialog();
+ $('reviewRegions').onclick=()=>M.openResults();
+ $('specimenSelect').addEventListener('change',()=>{setTimeout(newImageLoaded,250);});
+ const observer=new MutationObserver(()=>{newImageLoaded();renderPanel();});
+ observer.observe($('caseName'),{childList:true,subtree:true,characterData:true});
+ new ResizeObserver(()=>{redrawOverlay();}).observe($('imageStage'));
+ selectView('capture');
+ // On laptop the assistant is persistent; mobile uses the bottom right launcher.
+ if($('sidePanel').hidden)$('clippyBtn').click();
+ status('Choose a public specimen or import an authorized research image');
+}
+document.addEventListener('DOMContentLoaded',init,{once:true});
+})();
