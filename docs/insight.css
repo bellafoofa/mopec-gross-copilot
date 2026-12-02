@@ -380,3 +380,5 @@ html[data-theme=dark] .toolbar .tool.active:has(.tool-glyph){background:#415b64;
 .help-practice-image{display:block;width:100%;max-height:290px;object-fit:contain;touch-action:none;background:#353b40;border:1px solid var(--line)}#helpPractice:empty{display:none}#helpPractice{padding:10px 0;border-bottom:1px solid var(--line)}#helpPractice h3{font-size:16px;margin:5px 0}#helpPractice p{font-size:13px;margin:5px 0 9px;color:var(--muted)}.help-tool .text-button{font-size:13px;padding:6px 0;min-height:36px}
 
 .localization-audit{margin:8px 0 12px;padding:10px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-size:13px;line-height:1.5}.localization-audit summary{cursor:pointer;font-weight:600}.localization-audit p{margin:6px 0;color:var(--muted)}
+
+.interpretation-body{font-size:15px;line-height:1.55}.interpretation-body p{margin:7px 0 12px}.interpretation-body strong{font-weight:650}.interpretation-refs{display:grid;gap:5px;margin:6px 0 12px}.interpretation-refs:empty{display:none}.interpretation-refs a{font-size:12px;line-height:1.45;color:var(--ink);text-underline-offset:2px}
