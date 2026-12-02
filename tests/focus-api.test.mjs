@@ -46,3 +46,33 @@ test('Focused help does not claim independent ground truth',async()=>{
  assert.equal(d.training_service_connected,false);
  assert.equal(d.rag_service_connected,false);
 });
+
+
+test('Focused image-aware Clippy withholds unsupported dimensions and tactile claims',async()=>{
+ const fakeImage='data:image/jpeg;base64,'+Buffer.from('public-synthetic-image').toString('base64');
+ const msg=[
+   'Visible findings:',
+   '- Reddish-brown irregular gross specimen surface',
+   '- Specimen length approximately 11 cm',
+   '- Cysts filled with clear fluid',
+   '- Solid tissue areas are firm',
+   '- Areas of necrosis present',
+   'Review before diagnosis'
+ ].join('\n');
+ const env={AI:{run:async()=>({response:msg})}};
+ const resp=await worker.fetch(post('/api/focus/ask-fast',{
+  question:'Describe visible features in this research image',
+  source:'Gross specimen photograph, source label: Kidney',
+  image:fakeImage
+ }),env);
+ const j=await resp.json();
+ assert.equal(resp.status,200);
+ assert.equal(j.type,'review_needed');
+ assert.match(j.answer,/Reviewer warning/);
+ assert.match(j.answer,/Reddish-brown irregular/);
+ assert.doesNotMatch(j.answer,/\b11 cm\b/);
+ assert.doesNotMatch(j.answer,/filled with clear fluid/);
+ assert.doesNotMatch(j.answer,/areas are firm/);
+ assert.doesNotMatch(j.answer,/necrosis present/);
+ assert.ok(j.removed_unsupported_claim_categories.includes('physical_dimensions'));
+});
