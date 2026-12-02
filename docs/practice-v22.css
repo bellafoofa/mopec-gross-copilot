@@ -112,3 +112,15 @@ body.practice-v22 #page-capture .page-title,.practice-v22 #page-analysis,.practi
 
 /* Desktop already has a visible top-bar assistant; do not obscure case details. */
 @media(min-width:1050px){body.practice-v22 .v22-floating-clippy{display:none!important}}
+
+/* Phone toolbar: preserve case privacy and Clippy, remove desktop-only shortcuts. */
+@media(max-width:650px){
+ body.practice-v22 .top-actions{gap:4px}
+ body.practice-v22 .top-actions #caseDockToggle,
+ body.practice-v22 .top-actions #v12CommandToggle,
+ body.practice-v22 .top-actions #v11Help,
+ body.practice-v22 .top-actions #themeBtn{display:none!important}
+ body.practice-v22 .top{justify-content:space-between}
+ body.practice-v22 .top-spacer{min-width:0}
+ body.practice-v22 #v14Privacy{padding:7px 6px;min-width:0;font-size:10px}
+}
