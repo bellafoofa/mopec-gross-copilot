@@ -304,10 +304,20 @@ function jpegOK(s,max=1750000){return typeof s==='string'&&s.length<=max&&/^data
 async function timedNativeSearch(env,args,ms=6500){
  let timer;try{return await Promise.race([Promise.resolve().then(()=>env.AI.run(LOCALIZER,args)),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('native_timeout')),ms);})]);}finally{clearTimeout(timer);}
 }
+function localizationFailure(error){
+ const message=String(error?.message||'');const code=Number(error?.code||error?.statusCode||error?.status||0);const signature=code+' '+message;
+ if(/native_timeout/.test(signature))return {failure:'timeout',http:504};
+ if(/\b(429|3036)\b|rate.limit|quota|neuron|daily allocation|usage.limit/i.test(signature))return {failure:'rate_limited',http:429};
+ if(/\b(5035|5018|3041|3023|403)\b|not allowed|paid plan|forbidden/i.test(signature))return {failure:'model_access_denied',http:403};
+ if(/\b(5007|404)\b|no such model|model not found/i.test(signature))return {failure:'model_unavailable',http:503};
+ if(/\b(5004|3003|400)\b|invalid data|incomplete request/i.test(signature))return {failure:'invalid_model_input',http:503};
+ if(/Unexpected detector output/.test(signature))return {failure:'unexpected_model_schema',http:503};
+ return {failure:'provider_error',http:503};
+}
 async function detectGross(request,env){
  if(request.method!=='POST')return json({error:'POST required'},405);
  const origin=request.headers.get('Origin');if(origin&&origin!==new URL(request.url).origin)return json({error:'Same origin only'},403);
- if(typeof env.AI?.run!=='function')return json({error:'Localization service not configured'},503);
+ if(typeof env.AI?.run!=='function')return json({error:'Cloudflare Workers AI binding not configured.',type:'not_configured',model:LOCALIZER},503);
  let v;try{const raw=await request.text();if(raw.length>2100000)return json({error:'Image too large'},413);v=JSON.parse(raw);}catch{return json({error:'Invalid request'},400)}
  if(!jpegOK(v?.image))return json({error:'Expected resized JPEG'},400);
  let targets=v.profile==='renal_landmarks'?LANDMARK_TARGETS:v.organ_hint==='kidney'?[...TARGETS,...RENAL_TARGETS]:TARGETS;if(v.target_id){targets=[...targets,...RENAL_TARGETS,...LANDMARK_TARGETS,...GROSSING_TARGETS].filter((t,i,a)=>t.id===v.target_id&&a.findIndex(z=>z.id===t.id)===i);if(!targets.length)return json({error:'Unsupported localization target'},400);}
@@ -316,9 +326,13 @@ async function detectGross(request,env){
      const objects=r?.objects??r?.result?.objects;if(!Array.isArray(objects))throw Error('Unexpected detector output');
      const candidates=objects.slice(0,12).map(o=>nativeBox(o)).filter(Boolean).map(box=>({target_id:t.id,label:t.label,box,scope_warning:regionScope(box,t.id),confidence:null,rationale:'Detector search target; crop review pending'}));
      return {target_id:t.id,label:t.label,status:'completed',raw_count:objects.length,invalid_count:Math.min(objects.length,12)-candidates.length,truncated:objects.length>=12,candidates};
-   }catch(e){return {target_id:t.id,label:t.label,status:'failed',failure:e?.message==='native_timeout'?'timeout':'provider_or_schema',raw_count:null,invalid_count:null,truncated:false,candidates:[]};}
+   }catch(e){const problem=localizationFailure(e);return {target_id:t.id,label:t.label,status:'failed',failure:problem.failure,http:problem.http,raw_count:null,invalid_count:null,truncated:false,candidates:[]};}
  }));
- if(results.every(r=>r.status==='failed'))return json({error:'Native localization unavailable. No cloud boxes generated.',type:'localizer_unavailable',searches:results.map(({candidates,...r})=>r)},503);
+ if(results.every(r=>r.status==='failed')){
+ const failures=results.map(r=>r.failure),type=['rate_limited','model_access_denied','model_unavailable','invalid_model_input','unexpected_model_schema','timeout','provider_error'].find(x=>failures.includes(x));
+ const explanations={rate_limited:'Cloudflare AI usage limit or rate limit reached.',model_access_denied:'Cloudflare denied access to the detection model.',model_unavailable:'Cloudflare could not find or serve the configured detection model.',invalid_model_input:'Cloudflare rejected the detection request format.',unexpected_model_schema:'The detection model returned an unexpected response format.',timeout:'The detection model did not respond before the deadline.',provider_error:'Cloudflare detection failed for an unspecified provider reason.'};
+ return json({error:explanations[type],type,model:LOCALIZER,searches:results.map(({candidates,...r})=>r)},type==='rate_limited'?429:type==='model_access_denied'?403:type==='timeout'?504:503);
+ }
  const detected=dedupNative(results.flatMap(r=>r.candidates));const scopeExcluded=detected.filter(r=>r.scope_warning).slice(0,12);const all=detected.filter(r=>!r.scope_warning);
  // Fairly allocate the review budget across targets instead of crowding out rarer targets.
  const queues=targets.map(t=>all.filter(x=>x.target_id===t.id)),chosen=[];
