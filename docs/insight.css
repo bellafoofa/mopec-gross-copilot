@@ -405,3 +405,6 @@ html[data-theme=dark] .toolbar .tool.active:has(.tool-glyph){background:#415b64;
 @media(max-width:760px){.measurement-actions button{min-height:44px}.review-switch button{min-height:48px}}
 
 #modelSummary h3{font-size:17px;letter-spacing:0}.region-actions [data-action=measure],.region-actions [data-action=trace]{flex-basis:45%}.measurement-row strong{font-size:14px}.review-switch button:focus-visible{outline:2px solid #6b9bb0;outline-offset:-3px}
+
+/* Clearer small-screen tool text, less technical chrome. */
+.nav-link{font-size:13px;letter-spacing:0}.inspector-view .tool-intro{font-size:14px;line-height:1.5}.region .region-status{font-size:12px}.help-practice-image{width:auto;max-width:100%;height:auto;max-height:290px;object-fit:initial;margin:0 auto}#helpPractice select{width:100%;min-height:38px;margin:6px 0}.measurement-list button{font-size:12px}.region-actions button{font-weight:550}.review-switch{box-shadow:0 1px 0 var(--line)}
