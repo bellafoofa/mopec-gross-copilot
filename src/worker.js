@@ -8,6 +8,7 @@ const MINIMAX_DEFAULT = 'MiniMax-M3.1-Flash';
 const KIMI_DEFAULT = 'kimi-k3.1-pro';
 const CLOUDFLARE_MODEL = '@cf/mistralai/mistral-small-3.1-24b-instruct';
 const V19_QWEN_MODEL = '@cf/qwen/qwen3.8-27b';
+const INSIGHT_SCOUT_MODEL = '@cf/meta/llama-4-scout-17b-16e-instruct';
 
 /** Server-side only. Configured Cloudflare Workers AI is preferred by default,
  * eliminating public visitor keys. Owner may explicitly choose minimax/kimi/groq.
@@ -253,7 +254,20 @@ export default {
    const url=new URL(request.url);
    // Side-by-side PA research preview: Qwen runs ONLY on the v19 routes.
    // Keep the existing /api/* model and research UI unchanged.
-   if(url.pathname.startsWith('/api/focus/')){
+   if(url.pathname.startsWith('/api/insight/')){
+      const insightEnv={...env,CLIPPY_PROVIDER:'cloudflare',WORKERS_AI_MODEL_OVERRIDE:INSIGHT_SCOUT_MODEL};
+      if(url.pathname==='/api/insight/health'){
+        if(request.method!=='GET')return json({error:'GET required'},405);
+        const cfg=modelConfig(insightEnv);
+        return json({configured:cfg.configured,model:cfg.model,provider:'Cloudflare · Llama 4 Scout vision',
+          clinical_validation:false,diagnostic_confidence_calibrated:false,
+          corpus_ground_truth_connected:false,patient_data_permitted:false});
+      }
+      if(url.pathname==='/api/insight/vision')return vision(request,insightEnv,fetch,{allowNarrativeFallback:true});
+      if(url.pathname==='/api/insight/ask')return ask(request,insightEnv,fetch,{focused:true});
+      return json({error:'Unknown Insight endpoint'},404);
+    }
+    if(url.pathname.startsWith('/api/focus/')){
       const demoEnv={...env,CLIPPY_PROVIDER:'cloudflare',WORKERS_AI_MODEL_OVERRIDE:V19_QWEN_MODEL};
       if(url.pathname==='/api/focus/health'){
         if(request.method!=='GET')return json({error:'GET required'},405);
