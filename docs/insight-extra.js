@@ -207,7 +207,7 @@ function attachWorkingMask(){
  if(!confirm('Attach the visible working mask to '+M.regionName(r)+'? The region will require review again.'))return;
  M.rememberEdit(true);r.mask_rle=record;r.mask_geometry_review_required=false;r.status='Edited';M.renderResults();M.draw();refreshMaskLink();toast('Mask attached to '+M.regionName(r)+'; review the boundary.');
 }
-function editMaskFor(id){const r=M.availableRegions().find(x=>x.id===id);if(!r)return;if(maskHasPaint()&&!confirm('Replace the working mask? Any already attached region mask is preserved.'))return;M.chooseRegion(id);M.rememberEdit(true);mask.getContext('2d').clearRect(0,0,maskWidth,maskHeight);if(r.mask_rle){try{decodeWorkingMask(r.mask_rle);}catch(err){return toast(err.message);}}M.setTool('brush');selectView('vision');redrawOverlay();refreshMaskLink();toast('Refine the boundary, then Attach mask to region.');}
+function editMaskFor(id){const r=M.availableRegions().find(x=>x.id===id);if(!r||!mask)return toast('Open an image and select a current region.');if(maskHasPaint()&&!confirm('Replace the working mask? Any already attached region mask is preserved.'))return;M.chooseRegion(id);M.rememberEdit(true);mask.getContext('2d').clearRect(0,0,maskWidth,maskHeight);if(r.mask_rle){try{decodeWorkingMask(r.mask_rle);}catch(err){return toast(err.message);}}M.setTool('brush');selectView('vision');redrawOverlay();refreshMaskLink();toast('Refine the boundary, then Attach mask to region.');}
 function loadWorkingMask(){
  const r=selectedMaskRegion();if(!r?.mask_rle)return toast('The selected region has no attached mask.');
  if(maskHasPaint()&&!confirm('Replace the current working mask with the selected region mask?'))return;
