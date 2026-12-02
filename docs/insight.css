@@ -216,3 +216,15 @@ button:disabled{opacity:.52}
  .stage-hint{font-size:10px}
 }
 @media(prefers-reduced-motion:reduce){.left-nav{transition:none}}
+
+/* Viewer and tools use a true two-column work area, not stacked full-width blocks. */
+.workspace{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:minmax(0,1fr) 42px;overflow:hidden;align-content:normal;align-items:stretch}
+.image-stage{grid-row:1;grid-column:1;width:auto;height:auto;min-width:0;min-height:0}
+.inspector:not([hidden]){grid-row:1;grid-column:2;height:auto;max-height:none}
+.underbar{grid-row:2;grid-column:1/-1}
+@media(max-width:760px){
+  .workspace{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) 42px}
+  .image-stage{grid-column:1}
+  .inspector:not([hidden]){position:fixed;grid-column:auto;grid-row:auto;height:58dvh;max-height:630px}
+  .underbar{grid-row:2}
+}
