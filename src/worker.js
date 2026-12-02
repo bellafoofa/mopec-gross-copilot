@@ -266,7 +266,7 @@ export default {
         const cfg=modelConfig(insightEnv);
         return json({configured:cfg.configured,model:cfg.model,provider:'Cloudflare · Llama 4 Scout vision',
           clinical_validation:false,diagnostic_confidence_calibrated:false,
-          corpus_ground_truth_connected:false,patient_data_permitted:false});
+          corpus_ground_truth_connected:false,patient_data_permitted:false,reference_lab:'/reference-lab.html',training_service_connected:false});
       }
       if(url.pathname==='/api/insight/vision')return vision(request,insightEnv,fetch,{allowNarrativeFallback:true,compact:true});
       if(url.pathname==='/api/insight/ask')return ask(request,insightEnv,fetch,{focused:true});
@@ -282,10 +282,10 @@ export default {
           training_service_connected:false,rag_service_connected:false});
       }
       const fastEnv={...env,CLIPPY_PROVIDER:'cloudflare',WORKERS_AI_MODEL_OVERRIDE:CLOUDFLARE_MODEL};
-      if(url.pathname==='/api/focus/vision-fast')return vision(request,fastEnv,fetch,{allowNarrativeFallback:true});
+      if(url.pathname==='/api/focus/vision-fast')return vision(request,fastEnv,fetch,{allowNarrativeFallback:true,compact:true});
       if(url.pathname==='/api/focus/ask-fast')return ask(request,fastEnv,fetch,{focused:true});
       if(url.pathname==='/api/focus/ask')return ask(request,demoEnv,fetch,{focused:true});
-      if(url.pathname==='/api/focus/vision')return vision(request,demoEnv,fetch,{allowNarrativeFallback:true});
+      if(url.pathname==='/api/focus/vision')return vision(request,demoEnv,fetch,{allowNarrativeFallback:true,compact:true});
       return json({error:'Unknown focus research endpoint'},404);
     }
     if(url.pathname.startsWith('/api/v22/')){
