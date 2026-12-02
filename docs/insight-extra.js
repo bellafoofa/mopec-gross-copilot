@@ -206,7 +206,7 @@ function wirePreprocess(){
   S.viewAdjustment[id]=Number($(id).value);S.previewProcessed=true;$('previewProcessed').checked=true;renderPreprocess();M.renderResults();M.draw();redrawOverlay();
  };
  $('previewProcessed').onchange=()=>{S.previewProcessed=$('previewProcessed').checked;M.draw();};
- $('useProcessedForAI').onchange=()=>{S.useProcessedForAI=$('useProcessedForAI').checked;renderPreprocess();M.renderResults();};
+ $('useProcessedForAI').onchange=()=>{S.useProcessedForAI=$('useProcessedForAI').checked;renderPreprocess();M.renderResults();M.draw();};
  $('resetAdjustments').onclick=()=>{S.viewAdjustment={brightness:0,contrast:100,saturation:100};S.previewProcessed=false;S.useProcessedForAI=false;renderPreprocess();M.renderResults();M.draw();};
  const compare=$('compareOriginal');const down=()=>{originalPreview=S.previewProcessed;S.previewProcessed=false;M.draw();};
  const up=()=>{S.previewProcessed=originalPreview;M.draw();};
@@ -279,14 +279,7 @@ function renderQuality(){
  const x=S.insightQc||{flags:S.qc.flags||[],lighting_spread:null,highlight_tiles:0},q=S.qc;
  b.textContent=x.flags.length?'REVIEW REQUIRED · '+x.flags.length+' technical prompt(s)':'SCREENED · visual reviewer check still required';
  b.className='quality-status '+(x.flags.length?'warn':'ok');
- d.innerHTML='<div class="metric"><span>Image dimensions</span><b>'+q.dimensions.join(' × ')+' px</b></div>'+
- '<div class="metric"><span>Bright / dark clipped</span><b>'+q.bright_fraction+'% / '+q.dark_fraction+'%</b></div>'+
- '<div class="metric"><span>Focus/edge indicator</span><b>'+q.laplacian_variance+'</b></div>'+
- '<div class="metric"><span>Lighting spread</span><b>'+(x.lighting_spread??'not measured')+'</b></div>'+
- '<div class="metric"><span>Potential glare tiles</span><b>'+(x.highlight_tiles??0)+'</b></div>'+
- (x.flags.length?'<h3>Technical review prompts</h3><ul>'+x.flags.map(f=>'<li>'+safe(f)+'</li>').join('')+'</ul>':
- '<p>No automated screen flags. Glare, blur, color cast, obstructions and missing anatomy can still be present.</p>')+
- '<small>Unvalidated pixel heuristics; not an automatic clinical accept/reject.</small>';
+ d.innerHTML=(x.flags.length?'<ul>'+x.flags.map(f=>'<li>'+safe(f)+'</li>').join('')+'</ul>':'<p>No automated flags. Inspect focus, framing, scale and orientation.</p>')+'<details><summary>Technical measurements</summary><div class="metric"><span>Image dimensions</span><b>'+q.dimensions.join(' × ')+' px</b></div><div class="metric"><span>Bright / dark clipped</span><b>'+q.bright_fraction+'% / '+q.dark_fraction+'%</b></div><div class="metric"><span>Focus/edge indicator</span><b>'+q.laplacian_variance+'</b></div><div class="metric"><span>Lighting spread</span><b>'+(x.lighting_spread??'not measured')+'</b></div><div class="metric"><span>Potential glare tiles</span><b>'+(x.highlight_tiles??0)+'</b></div><small>Unvalidated pixel heuristics; not a clinical accept/reject.</small></details>';
  const qc=S.qcDecision;
  $('qualityDisposition').textContent=qc?'Operator decision: '+qc.status+' · '+(qc.reason||'no note supplied'):'No reviewer decision recorded.';
 }
