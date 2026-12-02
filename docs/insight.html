@@ -47,6 +47,7 @@
     <label for="specimenSelect" class="sr-only">Choose specimen</label>
     <select id="specimenSelect" class="control-select" aria-label="Choose a public specimen"><option value="">Loading public images…</option></select>
     <button id="openBtn" type="button" class="button subtle">Import image</button>
+    <button id="capturePhoto" type="button" class="button subtle">Camera</button>
     <button id="caseQrInline" type="button" class="button subtle">Scan</button>
     <input id="fileInput" type="file" accept="image/png,image/jpeg,image/webp" hidden>
     <button id="moreBtn" type="button" class="icon-button more" aria-haspopup="true" aria-expanded="false" aria-controls="moreMenu" title="More options">···</button>
@@ -205,6 +206,15 @@
 </div></div>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 <dialog id="dialog" class="modal" aria-labelledby="dialogTitle"><div class="dialog-head"><h2 id="dialogTitle">Details</h2><button id="closeDialog" class="icon-button" aria-label="Close dialog">×</button></div><div id="dialogContent" class="dialog-content"></div></dialog>
+<dialog id="captureDialog" class="modal camera-modal" aria-labelledby="captureTitle">
+<div class="dialog-head"><h2 id="captureTitle">Capture specimen image</h2><button id="closeCapture" class="icon-button" aria-label="Close camera">×</button></div>
+<div class="dialog-content">
+<p>Camera capture stays local until you intentionally request cloud analysis. This public educational environment must not be used to capture patient-identifying or restricted specimen images.</p>
+<video id="captureVideo" autoplay muted playsinline hidden></video>
+<label class="checkline"><input type="checkbox" id="captureRights">This is a public, simulated or explicitly approved research specimen, with no patient identifiers.</label>
+<div class="action-row"><button class="button subtle" id="openCaptureCamera" type="button">Start camera</button><button class="button subtle" id="stopCaptureCamera" type="button">Stop</button><button class="button strong" id="takePhoto" type="button" disabled>Capture image</button></div>
+<p id="captureStatus" class="subtext">The source remains unchanged in the browser. A camera photograph is not linked to any clinical record.</p>
+</div></dialog>
 <dialog id="qrDialog" class="modal qr-modal" aria-labelledby="qrTitle"><div class="dialog-head"><h2 id="qrTitle">Scan a specimen or case QR</h2><button id="closeQr" class="icon-button" aria-label="Close QR scanner">×</button></div>
 <div class="dialog-content">
 <p>Use an approved sandbox identifier (for example, <code>DEMO:kidney-cysts</code>). In production this scan would look up the verified accession in an authenticated LIS connection; this public build does not access any hospital case record.</p>
@@ -213,6 +223,10 @@
 <div class="field"><label for="qrManual">Scanner/keyboard entry</label><input id="qrManual" placeholder="DEMO:kidney-cysts" autocomplete="off"></div>
 <div class="action-row"><button class="button strong" id="resolveQr">Load permitted demo case</button></div>
 <p class="subtext" id="qrStatus">Camera scanning uses browser support where available. A USB scanner can enter the code in the field above.</p>
+<div class="inspector-rule"></div><h3>Sample QR for practice</h3>
+<p>Show this code on another device and scan it to open a public kidney specimen.</p>
+<div id="demoQr" class="demo-qr" aria-label="QR code for DEMO:kidney-cysts"></div>
+<button id="downloadDemoQr" type="button" class="button subtle">Save sample QR</button>
 </div></dialog>
 <button id="assistantDock" class="assistant-dock" type="button" aria-label="Open Mopec Insight">✦ Insight Assistant</button>
 </div>
