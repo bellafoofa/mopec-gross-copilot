@@ -35,20 +35,21 @@ function toast(t){M.toast(t);}
 function selectView(name,activate=true){
  view=name;
  qa('.nav-link[data-view]').forEach(b=>{const a=b.dataset.view===name;b.classList.toggle('active',a);b.setAttribute('aria-current',a?'page':'false');});
- const inspector=$('inspector'),active=['quality','preprocess','vision','dataset','reference','review','resources'].includes(name);
+ const inspector=$('inspector'),active=['quality','preprocess','vision','measure','dataset','reference','review','resources'].includes(name);
  if(active&&activate)M.setPanel('tools');else if(!active&&S.activePanel==='tools')M.setPanel(null);
  inspector.hidden=!active||S.activePanel!=='tools';
  qa('[data-inspector]').forEach(el=>el.hidden=el.dataset.inspector!==name);
- const titles={quality:['IMAGE QC','Image quality'],preprocess:['Image review','Image adjustments'],vision:['Image tools','Drawing tools'],dataset:['DATA CURATION','Dataset quality'],reference:['Research studio','Reference annotations'],review:['HUMAN VERIFICATION','Review & export'],resources:['DOCUMENT LIBRARY','Reference library']};
+ const titles={measure:['Image tools','Measurements'],quality:['IMAGE QC','Image quality'],preprocess:['Image review','Image adjustments'],vision:['Image tools','Drawing tools'],dataset:['DATA CURATION','Dataset quality'],reference:['Research studio','Reference annotations'],review:['HUMAN VERIFICATION','Review & export'],resources:['DOCUMENT LIBRARY','Reference library']};
  if(active){$('inspectorEyebrow').textContent=titles[name][0];$('inspectorTitle').textContent=titles[name][1];}
  $('leftNav').classList.remove('open');M.resize();renderPanel();redrawOverlay();
 }
 function renderPanel(){
+ if(view==='measure')M.renderMeasurementList();
  if(view==='quality')renderQuality();
  if(view==='dataset')renderDataset();
  if(view==='reference')renderReference();
  if(view==='review')renderReview();
- if(view==='vision'){renderClassification();const tool=extTool;$('clearMask').hidden=!(tool==='brush'||tool==='erase'||tool==='wand');$('exportMaskCombined').hidden=!(tool==='brush'||tool==='erase'||tool==='wand');$('visionIntro').textContent=tool==='brush'||tool==='erase'?'Paint or erase the selected mask.':tool==='wand'?'Tap similar colors; verify the region.':tool==='detect'?'Drag across the visible feature.':'Drawing and classification tools';for(const [id,visible] of [['brushSize',!tool||tool==='brush'||tool==='erase'],['wandTolerance',!tool||tool==='wand'],['annotationLabel',!tool||tool==='detect']])$(id).closest('.field').hidden=!visible;}
+ if(view==='vision'){refreshMaskLink();renderClassification();const tool=extTool;for(const id of ['saveRegionMask','loadRegionMask','maskLinkStatus'])$(id).hidden=!(tool==='brush'||tool==='erase'||tool==='wand');$('clearMask').hidden=!(tool==='brush'||tool==='erase'||tool==='wand');$('exportMaskCombined').hidden=!(tool==='brush'||tool==='erase'||tool==='wand');$('visionIntro').textContent=tool==='brush'||tool==='erase'?'Paint or erase the selected mask.':tool==='wand'?'Tap similar colors; verify the region.':tool==='detect'?'Drag across the visible feature.':'Drawing and classification tools';for(const [id,visible] of [['brushSize',!tool||tool==='brush'||tool==='erase'],['wandTolerance',!tool||tool==='wand'],['annotationLabel',!tool||tool==='detect']])$(id).closest('.field').hidden=!visible;}
  if(view==='preprocess')renderPreprocess();
 }
 function currentId(){return S.entry?.id||null;}
@@ -96,9 +97,7 @@ function redrawOverlay(){
 }
 function selectExtraTool(name){
  if(!S.image){toast('Select or import a specimen image first.');return;}
- extTool=extTool===name?null:name;
- if(extTool){M.setTool('move');S.tool=extTool;$('drawPicker').value=extTool;}
- else M.setTool('move');
+ const chosen=extTool===name?'move':name;M.setTool(chosen);extTool=chosen==='move'?null:chosen;
  qa('[data-ext-tool]').forEach(b=>{const a=b.dataset.extTool===extTool;b.classList.toggle('active',a);b.setAttribute('aria-pressed',String(a));});
  qa('[data-tool]').forEach(b=>{if(extTool){b.classList.remove('active');b.setAttribute('aria-pressed','false');}});
  $('measureHint').textContent=extTool==='brush'?'Drag to paint a segmentation region · touch/pencil supported'
@@ -148,7 +147,7 @@ function growAt(p){
  m.putImageData(img,0,0);
  mask.getContext('2d').drawImage(cm,0,0,maskWidth,maskHeight);
  redrawOverlay();
- toast('Color-based region created ('+pixelsN+' screen pixels). Manually refine; this is not trained segmentation.');
+ toast('Color-based region created ('+pixelsN+' processing-grid pixels). Manually refine; this is not trained segmentation.');
 }
 function inputStart(e){
  if(!extTool||!S.image)return;
@@ -183,6 +182,34 @@ function inputEnd(e){
  paint=null;
  redrawOverlay();
 }
+
+function encodeWorkingMask(){
+ const pixels=mask.getContext('2d',{willReadFrequently:true}).getImageData(0,0,maskWidth,maskHeight).data,runs=[];
+ let start=-1,area=0;for(let i=0;i<maskWidth*maskHeight;i++){const on=pixels[i*4+3]>70;if(on){area++;if(start<0)start=i;}else if(start>=0){runs.push(start,i-start);start=-1;}}
+ if(start>=0)runs.push(start,maskWidth*maskHeight-start);
+ if(runs.length>120000)throw Error('Mask is too complex for an in-browser annotation record.');
+ return {width:maskWidth,height:maskHeight,runs,pixels:area,encoding:'row-major binary start,length pairs',source:'operator-refined color/brush mask'};
+}
+function decodeWorkingMask(record){
+ if(!record||record.width!==maskWidth||record.height!==maskHeight||!Array.isArray(record.runs)||record.runs.length%2)throw Error('Mask dimensions do not match this image.');
+ const ctx=mask.getContext('2d'),img=ctx.createImageData(maskWidth,maskHeight);
+ for(let j=0;j<record.runs.length;j+=2){const a=record.runs[j],n=record.runs[j+1];if(!Number.isInteger(a)||!Number.isInteger(n)||a<0||n<1||a+n>maskWidth*maskHeight)throw Error('Invalid mask geometry');for(let i=a;i<a+n;i++){const k=i*4;img.data[k]=50;img.data[k+1]=211;img.data[k+2]=197;img.data[k+3]=235;}}
+ ctx.putImageData(img,0,0);
+}
+function selectedMaskRegion(){return M.availableRegions().find(r=>r.id===S.selected);}
+function refreshMaskLink(){const r=selectedMaskRegion();$('maskLinkStatus').textContent=r?'Selected: '+M.regionName(r)+' · '+r.label+(r.mask_rle?' · attached mask exists':''):'Select a region in Findings before attaching a working mask.';}
+function attachWorkingMask(){
+ const r=selectedMaskRegion();if(!r||!maskHasPaint())return toast('Select an active region and paint a working mask first.');
+ let record;try{record=encodeWorkingMask();}catch(err){return toast(err.message);}
+ if(!confirm('Attach the visible working mask to '+M.regionName(r)+'? The region will require review again.'))return;
+ M.rememberEdit(true);r.mask_rle=record;r.status='Edited';M.renderResults();refreshMaskLink();toast('Mask attached to '+M.regionName(r)+'; review the boundary.');
+}
+function loadWorkingMask(){
+ const r=selectedMaskRegion();if(!r?.mask_rle)return toast('The selected region has no attached mask.');
+ if(maskHasPaint()&&!confirm('Replace the current working mask with the selected region mask?'))return;
+ M.rememberEdit(true);try{decodeWorkingMask(r.mask_rle);redrawOverlay();refreshMaskLink();toast('Loaded attached mask. Refine it, then attach the updated mask.');}catch(err){toast(err.message);}
+}
+
 function processMaskExport(){
  if(!S.image){toast('Load an image first.');return;}
  if(!maskHasPaint()){toast('Paint or select a region before exporting a mask.');return;}
@@ -284,8 +311,8 @@ function renderQuality(){
  const b=$('qualityScore'),d=$('qualityDetails');
  if(!S.qc){b.textContent='NOT ASSESSED';b.className='quality-status';d.textContent='Run QC to check visible technical features. You must also review framing, scale, labels, color fidelity, completeness and orientation.';return;}
  const x=S.insightQc||{flags:S.qc.flags||[],lighting_spread:null,highlight_tiles:0},q=S.qc;
- b.textContent=x.flags.length?'REVIEW REQUIRED · '+x.flags.length+' technical prompt(s)':'SCREENED · visual reviewer check still required';
- b.className='quality-status '+(x.flags.length?'warn':'ok');
+ b.textContent=S.qcDecision?(S.qcDecision.status==='accepted'?'REVIEWED · IMAGE RETAINED':'REVIEWED · '+S.qcDecision.status.toUpperCase()):(x.flags.length?'REVIEW REQUIRED · '+x.flags.length+' technical prompt(s)':'SCREENED · visual reviewer check still required');
+ b.className='quality-status '+(S.qcDecision?.status==='accepted'?'ok':x.flags.length?'warn':'ok');
  d.innerHTML=(x.flags.length?'<ul>'+x.flags.map(f=>'<li>'+safe(f)+'</li>').join('')+'</ul>':'<p>No automated flags. Inspect focus, framing, scale and orientation.</p>')+'<details><summary>Technical measurements</summary><div class="metric"><span>Image dimensions</span><b>'+q.dimensions.join(' × ')+' px</b></div><div class="metric"><span>Bright / dark clipped</span><b>'+q.bright_fraction+'% / '+q.dark_fraction+'%</b></div><div class="metric"><span>Focus/edge indicator</span><b>'+q.laplacian_variance+'</b></div><div class="metric"><span>Lighting spread</span><b>'+(x.lighting_spread??'not measured')+'</b></div><div class="metric"><span>Potential glare tiles</span><b>'+(x.highlight_tiles??0)+'</b></div><small>Unvalidated pixel heuristics; not a clinical accept/reject.</small></details>';
  const qc=S.qcDecision;
  $('qualityDisposition').textContent=qc?'Operator decision: '+qc.status+' · '+(qc.reason||'no note supplied'):'No reviewer decision recorded.';
@@ -519,27 +546,27 @@ async function cameraCapture(){
  }catch(e){URL.revokeObjectURL(url);toast('Capture failed: '+e.message);}
 }
 function init(){
- overlay=$('annotationOverlay');overlayCtx=overlay.getContext('2d');M.showLastTool=()=>{if(view==='capture')selectView('quality',false);};
+ overlay=$('annotationOverlay');overlayCtx=overlay.getContext('2d');M.showLastTool=()=>{if(view==='capture')selectView('quality',false);};M.syncTool=tool=>{extTool=['brush','erase','wand','detect'].includes(tool)?tool:null;dragBox=null;paint=null;qa('[data-ext-tool]').forEach(t=>{const active=t.dataset.extTool===extTool;t.classList.toggle('active',active);t.setAttribute('aria-pressed',String(active));});};M.showMeasure=()=>selectView('measure');
  const cv=$('imageCanvas');cv.addEventListener('pointerdown',inputStart,true);cv.addEventListener('pointermove',inputMove,true);
  cv.addEventListener('pointerup',inputEnd,true);cv.addEventListener('pointercancel',event=>{if(!extTool)return;event.stopImmediatePropagation();dragBox=null;paint=null;redrawOverlay();},true);
  qa('[data-ext-tool]').forEach(b=>b.onclick=()=>{selectExtraTool(b.dataset.extTool);if(S.image)selectView('vision');});
  qa('[data-tool]').forEach(b=>b.addEventListener('click',()=>{
   extTool=null;qa('[data-ext-tool]').forEach(t=>{t.classList.remove('active');t.setAttribute('aria-pressed','false');});
-  setTimeout(()=>{updatePolygonButtons();redrawOverlay();},10);
+  setTimeout(()=>{updatePolygonButtons();redrawOverlay();if(S.tool==='measure'&&!S.calibrating)selectView('measure');else if(S.tool==='polygon')selectView('vision');},10);
  }));
  const updatePolygonButtons=()=>{
   const active=S.tool==='polygon'&&!!S.image;
   $('finishOutlineBtn').hidden=!active;$('cancelOutlineBtn').hidden=!active;
  };
  $('finishOutlineBtn').onclick=()=>{M.finishOutline();updatePolygonButtons();};
- $('cancelOutlineBtn').onclick=()=>{if(S.drawing.length)M.rememberEdit();S.drawing=[];M.setTool('move');M.draw();updatePolygonButtons();};
+ $('cancelOutlineBtn').onclick=()=>{if(S.drawing.length)M.rememberEdit();S.drawing=[];S.replacingId=null;M.setTool('move');M.draw();updatePolygonButtons();};
  $('undoBtn').addEventListener('click',()=>setTimeout(()=>{updatePolygonButtons();redrawOverlay();},20));
  M.highlightPanel=kind=>{qa('.nav-link[data-view]').forEach(b=>{const active=kind==='results'&&b.dataset.view==='vision';b.classList.toggle('active',active);b.setAttribute('aria-current',active?'page':'false');});};
- qa('.nav-link[data-view]').forEach(b=>b.onclick=()=>{if(b.dataset.view==='vision'){extTool=null;document.querySelector('[data-tool=select]').click();M.openResults();$('leftNav').classList.remove('open');}else selectView(b.dataset.view);});
+ qa('.nav-link[data-view]').forEach(b=>b.onclick=()=>{if(b.dataset.view==='vision'){extTool=null;document.querySelector('[data-tool=select]').click();M.openResults();$('leftNav').classList.remove('open');}else{M.setTool('move');selectView(b.dataset.view);}});
  $('sidebarHelp').onclick=()=>{$('leftNav').classList.remove('open');M.helpDialog();};
  M.snapshotMask=()=>{if(!mask)return null;const copy=document.createElement('canvas');copy.width=mask.width;copy.height=mask.height;copy.getContext('2d').drawImage(mask,0,0);return copy;};M.restoreMask=copy=>{if(!mask)return;const ctx=mask.getContext('2d');ctx.clearRect(0,0,mask.width,mask.height);if(copy)ctx.drawImage(copy,0,0);redrawOverlay();};M.refreshOverlay=redrawOverlay;M.hasMask=maskHasPaint;
  $('themeToggle').onclick=()=>{const dark=document.documentElement.dataset.theme!=='dark';document.documentElement.dataset.theme=dark?'dark':'light';try{localStorage.setItem('insight-theme',dark?'dark':'light');}catch{}$('moreMenu').hidden=true;};try{const saved=localStorage.getItem('insight-theme');if(saved)document.documentElement.dataset.theme=saved;}catch{}
- $('closeInspector').onclick=()=>selectView('capture');
+ $('closeInspector').onclick=()=>{M.setTool('move');selectView('capture');};
  $('navToggle').onclick=()=>$('leftNav').classList.toggle('open');
  $('assistantDock').onclick=()=>{if($('sidePanel').hidden)$('clippyBtn').click();else if($('chatView').hidden)$('clippyBtn').click();};
  $('scanCase').onclick=openQr;$('caseQrInline').onclick=openQr;
@@ -572,7 +599,7 @@ function init(){
  $('wandTolerance').oninput=()=>$('wandVal').textContent=$('wandTolerance').value;
  $('clearMask').onclick=()=>{if(!mask)return;if(maskHasPaint()&&!confirm('Clear the current manual segmentation overlay?'))return;
    M.rememberEdit(true);mask.getContext('2d').clearRect(0,0,maskWidth,maskHeight);redrawOverlay();toast('Manual paint mask cleared.');};
- $('exportMaskCombined').onclick=processMaskExport;
+ $('exportMaskCombined').onclick=processMaskExport;$('saveRegionMask').onclick=attachWorkingMask;$('loadRegionMask').onclick=loadWorkingMask;
  $('saveClassification').onclick=saveClass;
  $('datasetSources').innerHTML=sourcesHtml(DATA_SOURCES);
  $('referenceResources').innerHTML=sourcesHtml(REFERENCES);
