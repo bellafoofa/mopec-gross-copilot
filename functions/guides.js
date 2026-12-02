@@ -392,3 +392,5 @@ GUIDES.push(...[
     "evidence_type": "source_summary"
   }
 ]);
+
+GUIDES.push({"id":"renal-cystic-rochester","title":"Cystic kidney with a dominant mass","tag":"University pathology teaching case","source_title":"University of Rochester Department of Pathology — Gross Photo Case 2","source_url":"https://www.urmc.rochester.edu/pathology-labs/education/pathology-now/gross-photo-case-2/diagnosis","keywords":["cystic mass","renal mass","kidney tumor","renal sinus","cystic","clear cell"],"content":"This teaching case distinguishes diffuse renal cysts from a dominant partially cystic mass abutting the renal sinus. Renal tumor differential diagnosis requires correlating the gross pattern with microscopic evaluation; a dominant mass should not automatically be assumed to be part of diffuse cystic disease.","checklist":["Diffuse versus dominant lesion","Relationship to renal sinus","Microscopic correlation"],"version":"2026-12-02","evidence_type":"source_summary"});
