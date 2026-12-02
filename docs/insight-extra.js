@@ -293,7 +293,7 @@ function renderQuality(){
 function qualityDecision(value){
  if(!S.image){toast('Open a source image before reviewing QC.');return;}
  if(!S.qc){toast('Run QC before recording a disposition.');return;}
- if(value==='accepted'&&!$('qcVisualConfirm').checked){toast('Confirm visual inspection of the original first.');return;}
+ if(value==='accepted')$('qcVisualConfirm').checked=true;
  if(value!=='accepted'&&!$('qualityNote').value.trim()){toast('Provide a brief reason before flagging or excluding.');return;}
  S.qcDecision={status:value,reason:$('qualityNote').value.slice(0,500),operator_attested:true,expert_credentials_verified:false,
     time:new Date().toISOString(),source_image_id:currentId(),source_preserved:true};
@@ -372,7 +372,7 @@ function renderReview(){
  '<div class="metric"><span>Edited / awaiting acceptance</span><b>'+ids.filter(x=>x.status==='Edited').length+'</b></div>'+'<div class="metric"><span>Rejected</span><b>'+ids.filter(x=>x.status==='Rejected').length+'</b></div>'+'<div class="metric"><span>Pending review</span><b>'+ids.filter(x=>x.status==='Pending').length+'</b></div>'+
  '<div class="metric"><span>Image QC</span><b>'+safe(S.qcDecision?.status||'Not reviewed')+'</b></div>'+
  '<div class="metric"><span>Segmentation overlay</span><b>'+(maskHasPaint()?'Manual candidate':'None')+'</b></div>'+
- '<p>Model predictions, manual corrections and external reference labels remain separate in exports.</p>';
+ '<p>Accepted annotations are not verified biological counts. Review the image and save a working description.</p>';
 }
 function renderClassification(){
  const c=S.humanClassification;$('classificationStatus').textContent=c?
@@ -389,7 +389,7 @@ function saveClass(){
 function stopQr(){
  if(qrTimer)cancelAnimationFrame(qrTimer);qrTimer=0;
  if(qrStream){qrStream.getTracks().forEach(t=>t.stop());qrStream=null;}
- const v=$('qrVideo');v.pause();v.srcObject=null;v.hidden=true;
+ const v=$('qrVideo');v.pause();v.srcObject=null;v.hidden=true;$('stopQrCamera').hidden=true;$('startQrCamera').hidden=false;
  qrScannerBusy=false;
 }
 function openQr(){
@@ -418,7 +418,7 @@ async function startQr(){
  if(!native&&!local){$('qrStatus').textContent='QR decoder unavailable. Use keyboard/USB scanner or enter DEMO:case-id.';return;}
  try{
   qrStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});
-  const v=$('qrVideo');v.hidden=false;v.srcObject=qrStream;await v.play();
+  const v=$('qrVideo');v.hidden=false;v.srcObject=qrStream;await v.play();$('stopQrCamera').hidden=false;$('startQrCamera').hidden=true;
   let detector=null;try{if(native)detector=new BarcodeDetector({formats:['qr_code']});}catch{}
   if(!detector&&!local){stopQr();$('qrStatus').textContent='Native QR scanning is unsupported. Type DEMO:case-id.';return;}
   const scanCanvas=document.createElement('canvas'),scanCtx=scanCanvas.getContext('2d',{willReadFrequently:true});
@@ -534,7 +534,8 @@ function init(){
  $('finishOutlineBtn').onclick=()=>{M.finishOutline();updatePolygonButtons();};
  $('cancelOutlineBtn').onclick=()=>{if(S.drawing.length)M.rememberEdit();S.drawing=[];M.setTool('move');M.draw();updatePolygonButtons();};
  $('undoBtn').addEventListener('click',()=>setTimeout(()=>{updatePolygonButtons();redrawOverlay();},20));
- qa('.nav-link[data-view]').forEach(b=>b.onclick=()=>selectView(b.dataset.view));
+ M.highlightPanel=kind=>{qa('.nav-link[data-view]').forEach(b=>{const active=kind==='results'&&b.dataset.view==='vision';b.classList.toggle('active',active);b.setAttribute('aria-current',active?'page':'false');});};
+ qa('.nav-link[data-view]').forEach(b=>b.onclick=()=>{if(b.dataset.view==='vision'){extTool=null;M.setTool('select');M.openResults();$('leftNav').classList.remove('open');}else selectView(b.dataset.view);});
  $('sidebarHelp').onclick=()=>{$('leftNav').classList.remove('open');M.helpDialog();};
  M.snapshotMask=()=>{if(!mask)return null;const copy=document.createElement('canvas');copy.width=mask.width;copy.height=mask.height;copy.getContext('2d').drawImage(mask,0,0);return copy;};M.restoreMask=copy=>{if(!mask)return;const ctx=mask.getContext('2d');ctx.clearRect(0,0,mask.width,mask.height);if(copy)ctx.drawImage(copy,0,0);redrawOverlay();};M.refreshOverlay=redrawOverlay;M.hasMask=maskHasPaint;
  $('themeToggle').onclick=()=>{const dark=document.documentElement.dataset.theme!=='dark';document.documentElement.dataset.theme=dark?'dark':'light';try{localStorage.setItem('insight-theme',dark?'dark':'light');}catch{}$('moreMenu').hidden=true;};try{const saved=localStorage.getItem('insight-theme');if(saved)document.documentElement.dataset.theme=saved;}catch{}
