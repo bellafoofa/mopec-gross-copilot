@@ -54,7 +54,7 @@ function setPanel(kind){
  resize();
 }
 function openResults(){setPanel('results');renderResults();}
-function currentAnalysisKey(){return state.entry?.id+'|native-v1|'+JSON.stringify(state.useProcessedForAI?state.viewAdjustment:null);}
+function currentAnalysisKey(){return state.entry?.id+'|native-v2|'+JSON.stringify(state.useProcessedForAI?state.viewAdjustment:null);}
 function analysisCurrent(){return !!state.analysis&&state.analysisKey===currentAnalysisKey();}
 function resetCase(){
  state.regionContextId=null;state.grossDoc=null;state.calibrationRecord=null;state.localizationRuns=[];$('localizationAudit').hidden=true;state.calibrating=false;state.calibrationPoints=[];$('regionContext').hidden=true;
@@ -341,18 +341,19 @@ function analyze({force=false}={}){
  try{
   const image=encodeImage(1280);
   if(!image)throw Error('Could not prepare image');const encodedAt=performance.now();
-  let res=await fetch('/api/insight/detect',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({image}),
-    signal:ctrl.signal});
-  if(res.status===404)throw Error('Selected research model route unavailable. Choose another model or continue manually.');
-  const receivedAt=performance.now();phase='Checking region crops';const result=await res.json().catch(()=>({}));
-  if(!res.ok)throw Error(result.error||'Model unavailable; use manual outline');
+  const interpretation=fetch('/api/insight/interpret',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image,source:state.entry?.kind==='catalog'?'Organ hint only: '+String(state.entry.organ||'Unknown'):'Unlabeled gross specimen photograph'}),signal:ctrl.signal}).then(async r=>r.ok?await r.json():null).catch(()=>null);
+  const res=await fetch('/api/insight/detect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image}),signal:ctrl.signal}).catch(()=>null);
+  const receivedAt=performance.now();phase='Checking region crops';const raw=res?.ok?await res.json().catch(()=>null):null;const result=raw&&Array.isArray(raw.candidates)?raw:{status:'partial',model:'Localization unavailable',candidates:[],searches:[],review_budget_excluded:0,localization_error:'Localization unavailable; interpretation is separate.'};
   if(state.image!==inputImage||ctrl.signal.aborted||state.request!==ctrl)return;
   await reviewDetectorCrops(result,ctrl,analysisKey,inputImage);
+  phase='Completing interpretation';const interpretationResult=await interpretation;
+  result.interpretation=interpretationResult?.answer?{answer:String(interpretationResult.answer),sources:interpretationResult.sources||[],model:interpretationResult.model||null,type:interpretationResult.type}:null;
+  result.localization_summary=result.morphology;
+  if(!result.interpretation&&result.localization_error)throw Error('Both interpretation and localization are unavailable. Retry or continue manually.');
   if(state.image!==inputImage||ctrl.signal.aborted||state.request!==ctrl)return;
   const currentKey=currentAnalysisKey();if(currentKey!==analysisKey){setStatus('Analysis input changed. Run analysis again.');return;}
   const previous=(state.localizationRuns||[]).filter(r=>r.input_key===analysisKey).at(-1);result.repeatability=previous?{...repeatability(previous.displayed,result.candidates),incomplete_run:previous.status==='partial'||result.status==='partial'}:null;
-  state.localizationRuns=[...(state.localizationRuns||[]),{at:new Date().toISOString(),input_key:analysisKey,model:result.model,searches:result.searches,checks:result.crop_checks,proposals:result.raw_candidates,displayed:result.candidates,repeatability:result.repeatability,status:result.status,elapsed_ms:Math.round(performance.now()-startedAt)}].slice(-6);
+  state.localizationRuns=[...(state.localizationRuns||[]),{at:new Date().toISOString(),input_key:analysisKey,interpretation:result.interpretation,model:result.model,searches:result.searches,checks:result.crop_checks,proposals:result.raw_candidates,displayed:result.candidates,repeatability:result.repeatability,status:result.status,elapsed_ms:Math.round(performance.now()-startedAt)}].slice(-6);
   state.analysis=result;state.analysisKey=analysisKey;state.analysisLatencyMs=Math.round(performance.now()-startedAt);state.analysisTiming={encode_ms:Math.round(encodedAt-startedAt),request_ms:Math.round(receivedAt-encodedAt),parse_ms:Math.round(performance.now()-receivedAt)};
   state.regions=[...state.regions.filter(r=>r.source==='Manual'||r.source==='AI').map(r=>r.source==='AI'&&r.status!=='Superseded'?{...r,status:'Superseded',prior_status:r.status}:r),...(result.candidates||[]).filter(x=>Array.isArray(x.box)&&x.box.length===4&&x.box.every(Number.isFinite))
   .map((x,i)=>({id:'AI-'+Date.now()+'-'+i,label:String(x.label||'Candidate region'),rationale:String(x.rationale||''),
@@ -419,16 +420,17 @@ function renderResults(){
  x.hidden=!state.analysis;$('localizationAudit').hidden=!state.analysis?.searches;
  if(state.analysis){
   const a=state.analysis;
-  const readable=escapeHtml(a.morphology||'No specific visual description returned.');
-  if(a.searches){const r=a.repeatability;$('localizationDetails').innerHTML='<p>Search targets: '+a.searches.map(s=>escapeHtml(s.label)+': '+escapeHtml(s.status==='failed'?'unavailable':String(s.raw_count)+' raw candidates')).join(' · ')+'</p><p>'+a.raw_candidates.length+' crop checks · '+a.candidates.length+' shown · '+(a.raw_candidates.length-a.candidates.length)+' withheld · '+(a.review_budget_excluded||0)+' outside review budget</p><p>Automated agreement is not independent validation. Search targets are limited, not exhaustive.</p>'+(r?'<p>Repeat run: '+r.matched+' matched of '+r.previous+' previous / '+r.current+' current proposals (IoU ≥ 0.50). '+(r.mean_matched_iou===null?'No matched pair.':'Mean matched IoU: '+r.mean_matched_iou.toFixed(2))+'. '+(r.incomplete_run?'At least one run was incomplete. ':'')+'Repeatability is not accuracy.</p>':'');}
+  const readable=escapeHtml(a.localization_summary||a.morphology||'No localized regions returned.');
+  if(a.searches){const r=a.repeatability;$('localizationDetails').innerHTML=(a.localization_error?'<p>'+escapeHtml(a.localization_error)+'</p>':'')+'<p>Search targets: '+a.searches.map(s=>escapeHtml(s.label)+': '+escapeHtml(s.status==='failed'?'unavailable':String(s.raw_count)+' raw candidates')).join(' · ')+'</p><p>'+a.raw_candidates.length+' crop checks · '+a.candidates.length+' shown · '+(a.raw_candidates.length-a.candidates.length)+' withheld · '+(a.review_budget_excluded||0)+' outside review budget</p><p>Automated agreement is not independent validation. Search targets are limited, not exhaustive.</p>'+(r?'<p>Repeat run: '+r.matched+' matched of '+r.previous+' previous / '+r.current+' current proposals (IoU ≥ 0.50). '+(r.mean_matched_iou===null?'No matched pair.':'Mean matched IoU: '+r.mean_matched_iou.toFixed(2))+'. '+(r.incomplete_run?'At least one run was incomplete. ':'')+'Repeatability is not accuracy.</p>':'');}
   const activeKey=currentAnalysisKey();
   const stale=state.analysisKey!==activeKey;
-  x.innerHTML='<h3>AI overview</h3><p class="evidence-note">Visual proposal · Not independently validated</p>'+(stale?'<p class="warning">Analysis input changed. Reanalyze before comparing.</p>':'')+'<p>'+readable+'</p><details><summary>Model, timing & limitations</summary><p>Model: '+escapeHtml(a.model||'Unknown')+'</p><p>Elapsed: '+(state.analysisLatencyMs? (state.analysisLatencyMs/1000).toFixed(1)+' s':'Not recorded')+'</p><p>Request: '+(state.analysisTiming?state.analysisTiming.request_ms+' ms':'Not measured')+'</p><p>Organ hypothesis: '+escapeHtml(a.organ_hypothesis||'Not established')+'</p><p>Confidence: not available. No held-out expert evaluation or probability calibration has been completed. Gross images alone do not establish diagnosis.</p></details>';
+  x.innerHTML='<h3>Specimen interpretation</h3><p class="evidence-note">AI assessment · professional review required</p>'+(stale?'<p class="warning">Analysis input changed. Reanalyze before comparing.</p>':'')+'<div id="interpretationBody" class="interpretation-body"></div><div id="interpretationRefs" class="interpretation-refs"></div><details><summary>Localization summary</summary><p>'+readable+'</p></details><details><summary>Model, timing & limitations</summary><p>Model: '+escapeHtml(a.model||'Unknown')+'</p><p>Elapsed: '+(state.analysisLatencyMs? (state.analysisLatencyMs/1000).toFixed(1)+' s':'Not recorded')+'</p><p>Request: '+(state.analysisTiming?state.analysisTiming.request_ms+' ms':'Not measured')+'</p><p>Organ hypothesis: '+escapeHtml(a.organ_hypothesis||'Not established')+'</p><p>Confidence: not available. No held-out expert evaluation or probability calibration has been completed. Gross images alone do not establish diagnosis.</p></details>';
+  const body=$('interpretationBody');if(a.interpretation?.answer){renderChatMarkdown(body,a.interpretation.answer);for(const ref of a.interpretation.sources||[]){const url=safeUrl(ref.source_url);if(!url)continue;const link=document.createElement('a');link.href=url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='['+(ref.reference_number||'Source')+'] '+ref.title;$('interpretationRefs').append(link);}}else body.textContent='Interpretation service did not return an answer. Region localization and manual tools remain available.';
 
  }
  $('compareReference').hidden=!analysisCurrent();$('rerunAnalysis').hidden=!state.analysis;
  const list=$('regionsList'),items=currentFindings();const active=items.filter(r=>r.status!=='Rejected'&&(r.source!=='AI'||analysisCurrent()));if(!active.some(r=>r.id===state.selected))state.selected=active[0]?.id||null;const at=active.findIndex(r=>r.id===state.selected);$('findingPosition').textContent=at>=0?(at+1)+' / '+active.length+' findings':'0 findings';$('previousFinding').disabled=at<=0;$('nextFinding').disabled=at<0||at>=active.length-1;
- if(!items.length){list.innerHTML='<p class="muted">'+(state.analysis?'No localized proposals passed screening. This is not a negative diagnosis. Inspect manually or test another run.':'No regions yet. Draw an outline or request preliminary AI suggestions.')+'</p>';return;}
+ if(!items.length){list.innerHTML='<p class="muted">'+(state.analysis?'No localized regions passed screening. Read the specimen interpretation above, then inspect or annotate the image manually.':'No regions yet. Draw an outline or request preliminary AI suggestions.')+'</p>';return;}
  list.innerHTML='';
  for(const item of items){
   const el=document.createElement('article');el.className='region'+(item.status==='Accepted'?' reviewed':'')+(state.selected===item.id?' selected':'');
@@ -540,8 +542,8 @@ async function send(question,attach){
  try{
   const target=attach?activeContext():null;
   const payload={question,region_context:target?{box:target.box,label:target.label,status:target.status}:null,source:state.entry?.kind==='catalog'?'Catalog organ hint (not verified by model): '+String(state.entry.organ||'Unknown')+(/\b(published diagnosis|source diagnosis|source label|source caption|catalog diagnosis|catalog label|published identification)\b/i.test(question)?'; published identification: '+String(state.entry.name||''):''):'User-provided research photograph; no verified source identification',
-    image:attach?(target?encodeRegion(target.box):encodeImage(760)):'',conversation:state.chatHistory.slice(-4).map(x=>({role:x.role,content:x.content})),
-    preliminary_analysis:attach&&!target&&analysisCurrent()?{organ:state.analysis.organ_hypothesis,morphology:state.analysis.morphology}:null};
+    image:attach?(target?encodeRegion(target.box):encodeImage(1100)):'',conversation:state.chatHistory.slice(-4).map(x=>({role:x.role,content:x.content})),
+    preliminary_analysis:attach&&!target&&analysisCurrent()?{organ:state.analysis.organ_hypothesis,morphology:state.analysis.interpretation?.answer||'',localization_summary:state.analysis.localization_summary||''}:null};
   let response=await fetch(state.modelMode==='scout'?'/api/insight/ask':state.modelMode==='quick'?'/api/focus/ask-fast':'/api/focus/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:ctrl.signal});
   if(response.status===404)throw Error('Selected assistant model route unavailable. Choose another model or continue manually.');
   const data=await response.json().catch(()=>({}));
@@ -580,7 +582,7 @@ function buildRecord(){
     source_caption_is_not_model_ground_truth:true},
   localization_runs:state.localizationRuns||[],gross_documentation_draft:state.grossDoc?{...state.grossDoc,reviewed_annotations_changed:JSON.stringify(state.grossDoc.accepted_annotations)!==JSON.stringify(reviewedObservations()),measurements_changed:JSON.stringify(state.grossDoc.measurement_snapshot)!==JSON.stringify(state.measurements.map(labelMeasure))}:null,image_quality:state.qc||{status:'Not screened'},quality_screen_detail:state.insightQc||null,
   vision_model:state.analysis?{model:state.analysis.model||'Unknown',status:state.analysis.status,latency_ms:state.analysisLatencyMs||null,timing_ms:state.analysisTiming||null,input_current:analysisCurrent(),
-    morphology_unvalidated:state.analysis.morphology||null,
+    morphology_unvalidated:state.analysis.interpretation?.answer||null,interpretation:state.analysis.interpretation||null,localization_summary:state.analysis.localization_summary||null,
     no_calibrated_confidence_available:true}:null,
   annotations:decisions,
   measurements:state.measurements.map(m=>({a_image_px:m.a,b_image_px:m.b,

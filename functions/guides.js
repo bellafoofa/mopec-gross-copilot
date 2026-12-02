@@ -314,3 +314,81 @@ GUIDES.push(...[
     "evidence_type": "source_summary"
   }
 ]);
+
+// Kidney-first educational references; original summaries, not training labels.
+GUIDES.push(...[
+  {
+    "id": "renal-cystic-genereviews",
+    "title": "Autosomal dominant polycystic kidney disease",
+    "tag": "Clinical and genetic reference",
+    "source_title": "GeneReviews — Polycystic Kidney Disease, Autosomal Dominant",
+    "source_url": "https://www.ncbi.nlm.nih.gov/books/NBK1246/",
+    "keywords": [
+      "cyst",
+      "cystic",
+      "polycystic",
+      "adpkd",
+      "bilateral",
+      "renal cyst",
+      "kidney cyst",
+      "differential"
+    ],
+    "content": "ADPKD typically features bilateral renal cysts. Diffuse cystic replacement of kidney tissue is compatible with a polycystic disease pattern, but distinguishing ADPKD from other inherited or acquired cystic diseases requires age, family history, clinical imaging and sometimes molecular testing. A gross photograph cannot determine genotype or establish a definitive subtype.",
+    "checklist": [
+      "Distribution of cysts",
+      "Residual parenchyma",
+      "Clinical and family history"
+    ],
+    "version": "2026-12-02",
+    "evidence_type": "source_summary"
+  },
+  {
+    "id": "renal-cystic-differential",
+    "title": "Differential diagnosis of ADPKD",
+    "tag": "Expert-authored nephrology reference",
+    "source_title": "Polycystic Kidney Disease — Differential Diagnosis of ADPKD",
+    "source_url": "https://www.ncbi.nlm.nih.gov/books/NBK373390/",
+    "keywords": [
+      "cyst",
+      "cystic",
+      "polycystic",
+      "acquired cystic",
+      "adpkd",
+      "arpkd",
+      "bilateral",
+      "differential"
+    ],
+    "content": "Alternatives to ADPKD include multiple simple cysts, acquired cystic kidney disease, localized cystic disease, other hereditary disorders and ARPKD. Their relevance depends on the distribution and size of cysts and the clinical setting. A focal complex cystic mass and diffuse cystic renal change are different gross patterns; do not conflate the two.",
+    "checklist": [
+      "Diffuse versus focal pattern",
+      "Clinical context",
+      "Further assessment"
+    ],
+    "version": "2026-12-02",
+    "evidence_type": "source_summary"
+  },
+  {
+    "id": "renal-cystic-merck",
+    "title": "Cystic kidney disease overview",
+    "tag": "Professional nephrology reference",
+    "source_title": "Merck Manual Professional — Overview of Cystic Kidney Disease",
+    "source_url": "https://www.merckmanuals.com/professional/nephrology/cystic-kidney-disease/overview-of-cystic-kidney-disease",
+    "keywords": [
+      "cyst",
+      "cystic",
+      "polycystic",
+      "renal cyst",
+      "kidney cyst",
+      "dialysis",
+      "differential"
+    ],
+    "content": "ADPKD characteristically produces multiple bilateral cysts and enlarged kidneys. Acquired cystic disease is associated with advanced kidney disease and dialysis; other cystic conditions have distinct distributions and clinical settings. Visual color alone does not determine the contents of an individual cyst.",
+    "checklist": [
+      "Cyst distribution",
+      "Kidney size if measured",
+      "Renal history"
+    ],
+    "version": "2026-12-02",
+    "evidence_type": "source_summary"
+  }
+]);
