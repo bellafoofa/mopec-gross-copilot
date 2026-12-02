@@ -1,3 +1,15 @@
+## Capture & Analysis Studio · flat professional workspace (December 2026)
+
+**Open the newest Studio:** https://mopec-gross-copilot.isabellachandler169.workers.dev/studio.html
+
+This independent Studio keeps a familiar Mopec-style **left sidebar**, sharper rectangular controls and a persistent **Mopec Insight** assistant. It includes locally screened image QC, non-destructive preprocessing, classification-vs-detection-vs-segmentation review, actual polygon/brush/erase/region-grow tools, dataset batch quality checks and paired-mask intake, source attribution, free-quota Llama Scout / Mistral / Qwen research AI options, and same-origin public-case QR intake with on-device jsQR fallback. The older pages and their functionality remain available.
+
+[Read the clinical and engineering handoff](docs/STUDIO_V23_CLINICAL_HANDOFF.md) for sponsor-derived requirements, verified browser tests, image datasets/licensing, ground-truth construction, training and calibration plans, and unresolved hospital deployment requirements.
+
+**Do not upload patient identifiers or restricted Mopec images to this public site.** These features are functional research UI and candidate annotation aids, not clinician-validated diagnoses, security accreditation, calibrated medical confidence or automated billing.
+
+---
+
 ## Mopec Insight — revised CaptureDX-style workstation (December 2026)
 
 **Live web app:** https://mopec-gross-copilot.isabellachandler169.workers.dev/insight.html
