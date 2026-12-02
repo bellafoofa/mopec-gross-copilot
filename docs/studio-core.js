@@ -740,6 +740,6 @@ function init(){
  menu.insertBefore(b,menu.querySelector('[data-menu="export"]'));
  b.onclick=()=>{hideMenu();calibrationDialog();};
 }
-window.MopecStudio={state,draw,geom,point,resize,setPanel,setTool,fit,qc,analyze,renderResults,openResults,openSelected,loadImage,encodeImage,sourceDialog,reviewDialog,trainingDialog,calibrationDialog,modelDialog,toast,setStatus,finishOutline,exportManualMask,askClippy};
+window.MopecStudio={state,draw,geom,point,resize,setPanel,setTool,fit,qc,analyze,renderResults,openResults,openSelected,loadImage,encodeImage,sourceDialog,reviewDialog,trainingDialog,calibrationDialog,modelDialog,toast,setStatus,finishOutline,exportManualMask,askInsight};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
