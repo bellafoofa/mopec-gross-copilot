@@ -55,7 +55,7 @@ function setPanel(kind){
 function openResults(){setPanel('results');renderResults();}
 function analysisCurrent(){return !!state.analysis&&state.analysisKey===state.entry?.id+'|'+state.modelMode+'|'+JSON.stringify(state.useProcessedForAI?state.viewAdjustment:null);}
 function resetCase(){
- state.isolateBox=false;$('isolateBox').checked=false;$('compareReference').hidden=true;state.analysisLatencyMs=null;state.analysisTiming=null;$('analysisClock').hidden=true;
+ state.isolateBox=false;$('isolateBox').checked=false;$('showBoxLabels').checked=state.layerOptions?.labels!==false;$('compareReference').hidden=true;state.analysisLatencyMs=null;state.analysisTiming=null;$('analysisClock').hidden=true;
  if(state.request)state.request.abort();
  if(state.chatRequest)state.chatRequest.abort();
  state.chatRequest=null;state.chatBusy=false;state.insightQc=null;state.replacingId=null;edits.length=redoes.length=0;editImage=null;
@@ -65,7 +65,7 @@ function resetCase(){
  analysis:null,analysisKey:null,working:false,request:null,chatHistory:[],chatFeedback:[],
  refImage:null,refFile:null,maskMetrics:null,mmPerPixel:null,scaleVerified:false,
  reviewStatus:'Pending',reviewNotes:'',researchId:'TEST-'+Date.now()});
- $('sendBtn').disabled=false;$('cancelChat').hidden=true;$('aiBtn').disabled=false;$('aiBtn').textContent='Analyze image';$('rerunAnalysis').hidden=true;$('cancelAiBtn').hidden=true;
+ $('sendBtn').disabled=false;$('cancelChat').hidden=true;$('aiBtn').disabled=false;$('aiBtn').innerHTML="<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5\"/><circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"m15 15 3 3\"/></svg> Analyze image";$('rerunAnalysis').hidden=true;$('cancelAiBtn').hidden=true;
  $('qcSummary').hidden=true;$('modelSummary').hidden=true;
  $('imageContext').hidden=true;$('stageTools').hidden=true;
  $('emptyState').hidden=false;
@@ -322,10 +322,10 @@ function analyze({force=false}={}){
   .map((x,i)=>({id:'AI-'+Date.now()+'-'+i,label:String(x.label||'Candidate region'),rationale:String(x.rationale||''),
     box:x.box.map(Number),original_box:x.box.map(Number),status:'Pending',source:'AI',model:result.model||'Unknown',analysis_input:analysisKey}))];
   setStatus('AI returned '+state.regions.filter(r=>r.status==='Pending'&&r.source==='AI').length+' proposed regions in '+(state.analysisLatencyMs/1000).toFixed(1)+'s · unvalidated');
-  state.selected=state.regions.find(r=>r.status==='Pending'&&r.source==='AI')?.id||null;state.isolateBox=false;$('isolateBox').checked=false;$('resultsView').scrollTop=0;renderResults();openResults();draw();
+  state.selected=state.regions.find(r=>r.status==='Pending'&&r.source==='AI')?.id||null;state.isolateBox=false;$('isolateBox').checked=false;renderResults();openResults();draw();requestAnimationFrame(()=>{if(state.activePanel==='results')$('resultsView').scrollTop=0;});
  }catch(e){if(state.request!==ctrl)return;if(ctrl.signal.aborted){setStatus('AI analysis cancelled or timed out · image and annotations remain available');toast('AI unavailable. Continue with local QC or manual outline.');}
   else{setStatus('AI unavailable · manual tools remain available');toast(e.message);}}
- finally{clearTimeout(timeout);clearInterval(tick);if(state.request!==ctrl)return;clock.hidden=true;state.working=false;state.request=null;$('aiBtn').disabled=false;$('aiBtn').innerHTML='<span class="ai-dot"></span> Analyze image';$('cancelAiBtn').hidden=true;}
+ finally{clearTimeout(timeout);clearInterval(tick);if(state.request!==ctrl)return;clock.hidden=true;state.working=false;state.request=null;$('aiBtn').disabled=false;$('aiBtn').innerHTML="<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5\"/><circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"m15 15 3 3\"/></svg> Analyze image";$('cancelAiBtn').hidden=true;}
  });
 }
 function qc({show=true}={}){
@@ -439,7 +439,7 @@ function renderChatMarkdown(root,text){
  }
 }
 
-function revealResponse(node){const box=$('chatMessages');const wasNearEnd=box.scrollHeight-box.scrollTop-box.clientHeight<100;requestAnimationFrame(()=>{if(state.activePanel!=='chat'||!node.isConnected)return;if(!wasNearEnd)return;const top=node.getBoundingClientRect().top-box.getBoundingClientRect().top+box.scrollTop;box.scrollTop=Math.max(0,top-12);});}
+function revealResponse(node){const box=$('chatMessages');requestAnimationFrame(()=>{if(state.activePanel!=='chat'||!node.isConnected)return;const top=node.getBoundingClientRect().top-box.getBoundingClientRect().top+box.scrollTop;box.scrollTop=Math.max(0,top-12);});}
 function addMessage(role,text,sources=[],metadata=null){
  const node=document.createElement('div');node.className='message '+role;
  if(role==='user'){node.textContent=text;}
@@ -467,7 +467,7 @@ function addMessage(role,text,sources=[],metadata=null){
    node.append(row);
   }
  }
- const chat=$('chatMessages');const nearEnd=chat.scrollHeight-chat.scrollTop-chat.clientHeight<100;chat.append(node);if(nearEnd){requestAnimationFrame(()=>{if(state.activePanel!=='chat'||!node.isConnected)return;chat.scrollTop=Math.max(0,node.getBoundingClientRect().top-chat.getBoundingClientRect().top+chat.scrollTop-12);});}
+ const chat=$('chatMessages');const latestQuestion=[...chat.querySelectorAll('.message.user')].at(-1);const questionVisible=latestQuestion&&latestQuestion.getBoundingClientRect().bottom>=chat.getBoundingClientRect().top&&latestQuestion.getBoundingClientRect().top<=chat.getBoundingClientRect().bottom;const nearEnd=chat.scrollHeight-chat.scrollTop-chat.clientHeight<100;chat.append(node);if(role==='user'||nearEnd||questionVisible||metadata?.model==='Local application state')revealResponse(node);
 }
 async function askClippy(event){
  if(event)event.preventDefault();
