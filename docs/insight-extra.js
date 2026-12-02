@@ -39,7 +39,7 @@ function selectView(name,activate=true){
  if(active&&activate)M.setPanel('tools');else if(!active&&S.activePanel==='tools')M.setPanel(null);
  inspector.hidden=!active||S.activePanel!=='tools';
  qa('[data-inspector]').forEach(el=>el.hidden=el.dataset.inspector!==name);
- const titles={quality:['IMAGE QC','Image quality'],preprocess:['Image review','Image adjustments'],vision:['COMPUTER VISION','AI analysis & annotation'],dataset:['DATA CURATION','Dataset quality'],reference:['Research studio','Reference annotations'],review:['HUMAN VERIFICATION','Review & export'],resources:['DOCUMENT LIBRARY','Reference library']};
+ const titles={quality:['IMAGE QC','Image quality'],preprocess:['Image review','Image adjustments'],vision:['Image tools','Drawing tools'],dataset:['DATA CURATION','Dataset quality'],reference:['Research studio','Reference annotations'],review:['HUMAN VERIFICATION','Review & export'],resources:['DOCUMENT LIBRARY','Reference library']};
  if(active){$('inspectorEyebrow').textContent=titles[name][0];$('inspectorTitle').textContent=titles[name][1];}
  $('leftNav').classList.remove('open');M.resize();renderPanel();redrawOverlay();
 }
@@ -48,7 +48,7 @@ function renderPanel(){
  if(view==='dataset')renderDataset();
  if(view==='reference')renderReference();
  if(view==='review')renderReview();
- if(view==='vision'){renderClassification();const tool=extTool;$('visionIntro').textContent=tool==='brush'||tool==='erase'?'Paint or erase the selected mask.':tool==='wand'?'Tap similar colors; verify the region.':tool==='detect'?'Drag across the visible feature.':'Drawing and classification tools';for(const [id,visible] of [['brushSize',!tool||tool==='brush'||tool==='erase'],['wandTolerance',!tool||tool==='wand'],['annotationLabel',!tool||tool==='detect']])$(id).closest('.field').hidden=!visible;}
+ if(view==='vision'){renderClassification();const tool=extTool;$('clearMask').hidden=!(tool==='brush'||tool==='erase'||tool==='wand');$('exportMaskCombined').hidden=!(tool==='brush'||tool==='erase'||tool==='wand');$('visionIntro').textContent=tool==='brush'||tool==='erase'?'Paint or erase the selected mask.':tool==='wand'?'Tap similar colors; verify the region.':tool==='detect'?'Drag across the visible feature.':'Drawing and classification tools';for(const [id,visible] of [['brushSize',!tool||tool==='brush'||tool==='erase'],['wandTolerance',!tool||tool==='wand'],['annotationLabel',!tool||tool==='detect']])$(id).closest('.field').hidden=!visible;}
  if(view==='preprocess')renderPreprocess();
 }
 function currentId(){return S.entry?.id||null;}
@@ -293,7 +293,7 @@ function renderQuality(){
 function qualityDecision(value){
  if(!S.image){toast('Open a source image before reviewing QC.');return;}
  if(!S.qc){toast('Run QC before recording a disposition.');return;}
- if(value==='accepted')$('qcVisualConfirm').checked=true;
+ if(value==='accepted'){if(S.previewProcessed){toast('Inspect the unchanged original first. Restore original view before retaining.');return;}$('qcVisualConfirm').checked=true;}
  if(value!=='accepted'&&!$('qualityNote').value.trim()){toast('Provide a brief reason before flagging or excluding.');return;}
  S.qcDecision={status:value,reason:$('qualityNote').value.slice(0,500),operator_attested:true,expert_credentials_verified:false,
     time:new Date().toISOString(),source_image_id:currentId(),source_preserved:true};
@@ -535,7 +535,7 @@ function init(){
  $('cancelOutlineBtn').onclick=()=>{if(S.drawing.length)M.rememberEdit();S.drawing=[];M.setTool('move');M.draw();updatePolygonButtons();};
  $('undoBtn').addEventListener('click',()=>setTimeout(()=>{updatePolygonButtons();redrawOverlay();},20));
  M.highlightPanel=kind=>{qa('.nav-link[data-view]').forEach(b=>{const active=kind==='results'&&b.dataset.view==='vision';b.classList.toggle('active',active);b.setAttribute('aria-current',active?'page':'false');});};
- qa('.nav-link[data-view]').forEach(b=>b.onclick=()=>{if(b.dataset.view==='vision'){extTool=null;M.setTool('select');M.openResults();$('leftNav').classList.remove('open');}else selectView(b.dataset.view);});
+ qa('.nav-link[data-view]').forEach(b=>b.onclick=()=>{if(b.dataset.view==='vision'){extTool=null;document.querySelector('[data-tool=select]').click();M.openResults();$('leftNav').classList.remove('open');}else selectView(b.dataset.view);});
  $('sidebarHelp').onclick=()=>{$('leftNav').classList.remove('open');M.helpDialog();};
  M.snapshotMask=()=>{if(!mask)return null;const copy=document.createElement('canvas');copy.width=mask.width;copy.height=mask.height;copy.getContext('2d').drawImage(mask,0,0);return copy;};M.restoreMask=copy=>{if(!mask)return;const ctx=mask.getContext('2d');ctx.clearRect(0,0,mask.width,mask.height);if(copy)ctx.drawImage(copy,0,0);redrawOverlay();};M.refreshOverlay=redrawOverlay;M.hasMask=maskHasPaint;
  $('themeToggle').onclick=()=>{const dark=document.documentElement.dataset.theme!=='dark';document.documentElement.dataset.theme=dark?'dark':'light';try{localStorage.setItem('insight-theme',dark?'dark':'light');}catch{}$('moreMenu').hidden=true;};try{const saved=localStorage.getItem('insight-theme');if(saved)document.documentElement.dataset.theme=saved;}catch{}
