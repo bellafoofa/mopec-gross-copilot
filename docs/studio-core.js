@@ -33,8 +33,8 @@ function setPanel(kind){
  $('sidePanel').hidden=!kind;
  $('resultsView').hidden=kind!=='results';
  $('chatView').hidden=kind!=='chat';
- $('panelTitle').textContent=kind==='chat'?'Clippy':'Image review';
- $('panelKicker').textContent=kind==='chat'?'RESEARCH ASSISTANT':'RESULTS';
+ $('panelTitle').textContent=kind==='chat'?'Mopec Insight':'Image review';
+ $('panelKicker').textContent=kind==='chat'?'SPECIMEN ASSISTANT':'RESULTS';
  $('clippyBtn').setAttribute('aria-expanded',kind==='chat'?'true':'false');
  $('resultsBtn').setAttribute('aria-expanded',kind==='results'?'true':'false');
  if(kind==='chat'){$('chatInput').focus();scrollChat();}
@@ -425,7 +425,7 @@ function addMessage(role,text,sources=[],metadata=null){
  }
  $('chatMessages').append(node);scrollChat();
 }
-async function askClippy(event){
+async function askInsight(event){
  if(event)event.preventDefault();
  if(state.chatBusy)return;
  const question=$('chatInput').value.trim();
