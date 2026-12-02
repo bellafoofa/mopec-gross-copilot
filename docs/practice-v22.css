@@ -109,3 +109,6 @@ body.practice-v22 #page-capture .page-title,.practice-v22 #page-analysis,.practi
  body.practice-v22 .v22-coach{padding:12px}
 }
 @media(prefers-reduced-motion:reduce){body.practice-v22 *,body.practice-v22 *:before,body.practice-v22 *:after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
+
+/* Desktop already has a visible top-bar assistant; do not obscure case details. */
+@media(min-width:1050px){body.practice-v22 .v22-floating-clippy{display:none!important}}
