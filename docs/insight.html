@@ -5,10 +5,10 @@
 <meta name="description" content="Mopec gross pathology research workstation. Public images only, human-reviewed annotations.">
 <title>Mopec · CaptureDX | Insight Workstation</title>
 <link rel="stylesheet" href="/focus.css?v=1.8">
-<link rel="stylesheet" href="/insight.css?v=2.1">
-<script src="/insight-base.js?v=2.1" defer></script>
+<link rel="stylesheet" href="/insight.css?v=2.3">
+<script src="/insight-base.js?v=2.3" defer></script>
 <script src="/vendor/jsQR-1.4.0.js" defer></script>
-<script src="/insight-extra.js?v=2.1" defer></script>
+<script src="/insight-extra.js?v=2.3" defer></script>
 </head>
 <body>
 <div class="app" id="app">
@@ -29,6 +29,7 @@
     <button type="button" data-view="preprocess" class="nav-link"><span class="nav-icon">◫</span> Image adjustments</button>
     <button type="button" data-view="vision" class="nav-link"><span class="nav-icon">◎</span> AI analysis</button>
     <button type="button" data-view="review" class="nav-link"><span class="nav-icon">≡</span> Review & export</button><details id="researchNav" class="research-nav"><summary>Research studio</summary>
+    <a class="nav-link reference-lab-link" href="/reference-lab.html" target="_blank" rel="noopener"><span class="nav-icon">▤</span> Reference lab ↗</a>
     <button type="button" data-view="dataset" class="nav-link"><span class="nav-icon">▦</span> Dataset quality</button>
     <button type="button" data-view="reference" class="nav-link"><span class="nav-icon">✓</span> Reference annotations</button>
     </details>
@@ -63,13 +64,13 @@
 <div class="toolbar" role="toolbar" aria-label="Specimen image controls">
   <div class="tool-group">
     <button class="tool active" data-tool="move" aria-pressed="true" type="button">Pan</button>
-    <button class="tool" data-tool="select" type="button" aria-pressed="false">Select</button><button class="tool" id="drawToggle" type="button" aria-expanded="false">Draw ▾</button><button class="tool" data-tool="polygon" aria-pressed="false" type="button">Polygon</button>
+    <button class="tool" data-tool="select" type="button" aria-pressed="false">Select</button><label class="sr-only" for="drawPicker">Drawing tool</label><select id="drawPicker" class="tool" aria-label="Drawing tool"><option value="">Draw…</option><option value="polygon">Outline</option><option value="detect">Bounding box</option><option value="brush">Brush</option><option value="erase">Eraser</option><option value="wand">Select by color</option></select><button hidden class="tool" data-tool="polygon" aria-pressed="false" type="button">Polygon</button>
     <button class="tool" id="finishOutlineBtn" type="button" hidden>Finish</button>
     <button class="tool" id="cancelOutlineBtn" type="button" hidden>Cancel</button>
-    <button class="tool" data-ext-tool="brush" aria-pressed="false" type="button">Brush</button>
-    <button class="tool" data-ext-tool="erase" aria-pressed="false" type="button">Erase</button>
-    <button class="tool" data-ext-tool="detect" aria-pressed="false" type="button">Bounding box</button>
-    <button class="tool" data-ext-tool="wand" aria-pressed="false" type="button">Select by color</button>
+    <button hidden class="tool" data-ext-tool="brush" aria-pressed="false" type="button">Brush</button>
+    <button hidden class="tool" data-ext-tool="erase" aria-pressed="false" type="button">Erase</button>
+    <button hidden class="tool" data-ext-tool="detect" aria-pressed="false" type="button">Bounding box</button>
+    <button hidden class="tool" data-ext-tool="wand" aria-pressed="false" type="button">Select by color</button>
     <button class="tool" data-tool="measure" aria-pressed="false" type="button">Measure</button>
     <button class="tool" id="undoBtn" type="button" title="Undo last editing action">Undo</button>
     <button class="tool" id="redoBtn" type="button" title="Redo last editing action">Redo</button>
@@ -116,9 +117,9 @@
       <div id="qualityDetails" class="quality-details">Checks: focus proxy, bright/dark clipping, lighting uniformity, resolution. Technical flags require review.</div>
       <div class="control-row"><label><input type="checkbox" id="showQualityRegions"> Highlight potential glare</label></div>
       <div class="inspector-rule"></div>
-      <h3>Reviewer disposition</h3>
+      <h3>Visual review</h3><p class="subtext">Before retaining the image, check focus, lighting, framing, scale and orientation.</p><label class="checkline"><input id="qcVisualConfirm" type="checkbox"> I inspected the original photograph.</label>
       <p class="subtext">Retain the original photo; do not silently delete or replace source images.</p>
-      <div class="stack-buttons"><button type="button" data-qc-decision="accepted">Accept with review</button><button type="button" data-qc-decision="retake">Request recapture</button><button type="button" data-qc-decision="excluded">Exclude from training</button></div>
+      <div class="stack-buttons"><button type="button" data-qc-decision="accepted">Retain image</button><button type="button" data-qc-decision="retake">Request recapture</button><button type="button" data-qc-decision="excluded">Flag for research exclusion</button></div>
       <div class="field"><label for="qualityNote">Reason / review note</label><textarea id="qualityNote" rows="3" placeholder="Glare over tissue, incomplete view, etc."></textarea></div>
       <small id="qualityDisposition">No reviewer decision recorded.</small>
     </div>
@@ -147,7 +148,7 @@
       <div class="subtext" id="classificationStatus">Clinical diagnosis is not established by a gross photograph.</div></details>
     </div>
     <div class="inspector-view" data-inspector="dataset" hidden>
-      <p class="tool-intro">Check a research dataset manifest for missing metadata, rights and case overlap. This does not verify the image files themselves.</p>
+      <p class="tool-intro">For kidney-first model development, use the Reference lab to inspect actual image files and expert-label records.</p><a class="lab-link" href="/reference-lab.html" target="_blank" rel="noopener">Open reference lab ↗</a><details><summary>Legacy manifest-only audit</summary><p class="subtext">These checks do not verify image bytes, actual diagnoses or annotations.</p>
       <div class="dataset-kpis" id="datasetStats">Catalog ready after load.</div>
       <button class="action-wide" id="datasetAudit">Audit public image catalog</button>
       <div id="datasetChecks" class="quality-details">No audit run.</div>
@@ -155,10 +156,10 @@
       <button class="action-wide secondary" id="auditManifest">Review imported manifest</button>
       <button class="action-wide secondary" id="exportDatasetAudit">Download audit report</button>
       <div class="inspector-rule"></div>
-      <h3>Source collections</h3><div id="datasetSources" class="source-list"></div>
+      <h3>Source collections</h3><div id="datasetSources" class="source-list"></div></details>
     </div>
     <div class="inspector-view" data-inspector="reference" hidden>
-      <p class="tool-intro">Compare candidate outlines with independent reference masks. Export records for later model development; this page does not train a model.</p>
+      <p class="tool-intro">Compare a candidate box against an independent reference in the Reference lab, or use the existing mask comparison below. No model is trained in this browser.</p><a class="lab-link" href="/reference-lab.html#compare" target="_blank" rel="noopener">Compare reference boxes ↗</a>
       <div id="referenceState" class="quality-status">No independent reference loaded</div>
       <div class="stack-buttons"><button id="openTrainingDialog">Reference-mask review & export</button><button id="downloadHandoff">Download case handoff JSON</button></div>
       <div class="inspector-rule"></div>
@@ -190,7 +191,7 @@
       <div id="qcSummary" class="summary" hidden></div>
       <div id="modelSummary" class="summary" hidden></div>
       <div class="list-heading"><h3>Regions <span id="regionCount" class="count"></span></h3><button class="text-button" type="button" id="reviewBtn">Review & export</button></div>
-      <div class="finding-controls"><label><input id="isolateBox" type="checkbox"> Show selected box only</label><button type="button" id="compareReference" class="button subtle" hidden>Compare reference</button></div><div id="regionsList" class="regions-list"><p class="muted">Select Analyze image or draw an outline to begin.</p></div>
+      <div class="finding-controls"><label><input id="isolateBox" type="checkbox"> Focus selected box</label><button type="button" id="rerunAnalysis" class="text-button" hidden>Run again</button><button type="button" id="compareReference" class="button subtle" hidden>Compare reference</button></div><div id="regionsList" class="regions-list"><p class="muted">Select Analyze image or draw an outline to begin.</p></div>
       <div class="panel-footnote">AI suggestions are unvalidated. Human review is required. A gross photo alone does not establish a diagnosis.</div>
     </section>
     <section id="chatView" class="chat-view" hidden>
@@ -219,14 +220,14 @@
 </div></dialog>
 <dialog id="qrDialog" class="modal qr-modal" aria-labelledby="qrTitle"><div class="dialog-head"><h2 id="qrTitle">Scan a specimen or case QR</h2><button id="closeQr" class="icon-button" aria-label="Close QR scanner">×</button></div>
 <div class="dialog-content">
-<p>Use an approved sandbox identifier (for example, <code>DEMO:kidney-cysts</code>). In production this scan would look up the verified accession in an authenticated LIS connection; this public build does not access any hospital case record.</p>
+<p>Scan a demo case QR, or enter its identifier below. This research build is not connected to hospital records.</p>
 <video id="qrVideo" playsinline muted autoplay hidden></video>
 <div class="action-row"><button id="startQrCamera" class="button strong">Start QR camera</button><button id="stopQrCamera" class="button subtle">Stop camera</button></div>
 <div class="field"><label for="qrManual">Scanner/keyboard entry</label><input id="qrManual" placeholder="DEMO:kidney-cysts" autocomplete="off"></div>
 <div class="action-row"><button class="button strong" id="resolveQr">Load permitted demo case</button></div>
 <p class="subtext" id="qrStatus">Camera scanning uses browser support where available. A USB scanner can enter the code in the field above.</p>
 <div class="inspector-rule"></div><h3>Sample QR for practice</h3>
-<p>Show this code on another device and scan it to open a public kidney specimen.</p>
+<p>Practice identifier for the in-app scanner.</p>
 <div id="demoQr" class="demo-qr" aria-label="QR code for DEMO:kidney-cysts"></div>
 <button id="downloadDemoQr" type="button" class="button subtle">Save sample QR</button>
 </div></dialog>
