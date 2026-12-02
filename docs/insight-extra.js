@@ -409,24 +409,40 @@ function acceptQr(raw){
  selectView('capture');toast('Opened linked public demo specimen. No clinical case record was retrieved.');
 }
 async function startQr(){
- if(!navigator.mediaDevices?.getUserMedia){$('qrStatus').textContent='Camera unavailable. Use a keyboard/USB scanner or enter DEMO:id.';return;}
- if(typeof BarcodeDetector==='undefined'){$('qrStatus').textContent='This browser does not support native QR decoding. Use keyboard/USB scanner or a supported mobile browser.';return;}
+ if(!navigator.mediaDevices?.getUserMedia){$('qrStatus').textContent='Camera unavailable. Use a keyboard/USB scanner or type the demo case ID.';return;}
+ const native=typeof BarcodeDetector!=='undefined',local=typeof jsQR==='function';
+ if(!native&&!local){$('qrStatus').textContent='QR decoder unavailable. Use keyboard/USB scanner or enter DEMO:case-id.';return;}
  try{
   qrStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});
   const v=$('qrVideo');v.hidden=false;v.srcObject=qrStream;await v.play();
-  const det=new BarcodeDetector({formats:['qr_code']});let last=0;
+  let detector=null;try{if(native)detector=new BarcodeDetector({formats:['qr_code']});}catch{}
+  if(!detector&&!local){stopQr();$('qrStatus').textContent='Native QR scanning is unsupported. Type DEMO:case-id.';return;}
+  const scanCanvas=document.createElement('canvas'),scanCtx=scanCanvas.getContext('2d',{willReadFrequently:true});
+  let last=0;
   async function tick(time){
    if(!qrStream)return;
-   if(time-last>430&&!qrScannerBusy){last=time;qrScannerBusy=true;
-     try{const results=await det.detect(v);if(results?.length){acceptQr(results[0].rawValue);return;}}
-     catch(e){$('qrStatus').textContent='Could not decode this image. Try closer/farther or enter the code manually.';}
+   if(time-last>430&&!qrScannerBusy&&v.readyState>=2){last=time;qrScannerBusy=true;
+     try{
+      let raw=null;
+      if(detector){
+       const results=await detector.detect(v);raw=results?.[0]?.rawValue||null;
+      }
+      if(!raw&&local&&v.videoWidth&&v.videoHeight){
+       const width=Math.min(640,v.videoWidth),height=Math.max(1,Math.round(width*v.videoHeight/v.videoWidth));
+       if(scanCanvas.width!==width||scanCanvas.height!==height){scanCanvas.width=width;scanCanvas.height=height;}
+       scanCtx.drawImage(v,0,0,width,height);
+       const frame=scanCtx.getImageData(0,0,width,height);
+       raw=jsQR(frame.data,width,height,{inversionAttempts:'attemptBoth'})?.data||null;
+      }
+      if(raw){acceptQr(raw);return;}
+     }catch(e){$('qrStatus').textContent='QR not detected. Change angle, reduce glare, or enter the case code manually.';}
      finally{qrScannerBusy=false;}
    }
    if(qrStream)qrTimer=requestAnimationFrame(tick);
   }
   qrTimer=requestAnimationFrame(tick);
-  $('qrStatus').textContent='Camera active. Align the whole QR code within the view.';
- }catch(e){stopQr();$('qrStatus').textContent='Camera permission denied or unavailable. Manual scanner entry remains supported.';}
+  $('qrStatus').textContent='Scanner active. Place the QR code fully inside the view. Decoding occurs locally in this browser.';
+ }catch(e){stopQr();$('qrStatus').textContent='Camera permission denied or unavailable. Keyboard scanner/manual entry still works.';}
 }
 
 const DEMO_QR=[
