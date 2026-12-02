@@ -48,7 +48,7 @@ function currentId(){return S.entry?.id||null;}
 function newImageLoaded(){
  if(!S.image||lastImageId===S.image)return;
  lastImageId=S.image;extTool=null;qa('[data-ext-tool]').forEach(t=>{t.classList.remove('active');t.setAttribute('aria-pressed','false');});mask=null;qcHotspots=[];manualQuality=null;
- S.humanClassification=null;S.qcDecision=null;$('qualityNote').value='';$('showQualityRegions').checked=false;dragBox=null;paint=null;S.viewAdjustment={brightness:0,contrast:100,saturation:100};
+ S.humanClassification=null;S.qcDecision=null;$('qualityNote').value='';$('showQualityRegions').checked=false;$('qcVisualConfirm').checked=false;dragBox=null;paint=null;S.viewAdjustment={brightness:0,contrast:100,saturation:100};
  S.previewProcessed=false;S.useProcessedForAI=false;
  for(const [id,v] of [['brightness',0],['contrast',100],['saturation',100]])$(id).value=v;
  $('previewProcessed').checked=false;$('useProcessedForAI').checked=false;
@@ -90,7 +90,7 @@ function redrawOverlay(){
 function selectExtraTool(name){
  if(!S.image){toast('Select or import a specimen image first.');return;}
  extTool=extTool===name?null:name;
- if(extTool){M.setTool('move');S.tool=extTool;}
+ if(extTool){M.setTool('move');S.tool=extTool;$('drawPicker').value=extTool;}
  else M.setTool('move');
  qa('[data-ext-tool]').forEach(b=>{const a=b.dataset.extTool===extTool;b.classList.toggle('active',a);b.setAttribute('aria-pressed',String(a));});
  qa('[data-tool]').forEach(b=>{if(extTool){b.classList.remove('active');b.setAttribute('aria-pressed','false');}});
@@ -171,7 +171,7 @@ function inputEnd(e){
   if(w>=6&&h>=6){
    const box=[1000*x/S.naturalWidth,1000*y/S.naturalHeight,1000*w/S.naturalWidth,1000*h/S.naturalHeight].map(z=>+z.toFixed(2));
    S.regions.push({id:'MAN-'+Date.now(),label:$('annotationLabel').value.trim()||'Visible region',rationale:'Human-drawn bounding box; class and pathology require verification.',box,status:'Pending',source:'Manual'});
-   M.draw();M.renderResults();status('Bounding box added. Check its label and placement.');}
+   S.selected=S.regions.at(-1).id;M.draw();M.renderResults();status('Bounding box added. Check its label and placement.');}
  }
  paint=null;
  redrawOverlay();
@@ -262,7 +262,7 @@ function detailedQuality(){
  if(base.dark_fraction>35)flags.push('Substantial dark clipping — review exposure and shadow detail');
  if(base.laplacian_variance<24)flags.push('Low edge-detail proxy — check focus with original image');
  if(lightingSpread!==null&&lightingSpread>34)flags.push('Possible uneven illumination across the background');
- if(hotspots.length)flags.push('Candidate bright, low-color tissue regions — review highlighted tiles for glare');
+ if(hotspots.length)flags.push('Bright low-color areas detected — check highlighted tiles for possible glare');
  qcHotspots=hotspots;
  S.insightQc={flags,background_estimation:backgroundConsistent?'consistent corner mat':'unreliable',
    lighting_spread:lightingSpread,highlight_tiles:hotspots.length,
@@ -271,7 +271,7 @@ function detailedQuality(){
    method:'rule_based_image_screen_not_clinically_validated',
    image_source:'unaltered_original',reviewer_action_required:true,
    camera_characteristics_and_diagnostic_adequacy_not_verified:true,checked_at:new Date().toISOString()};
- S.qc.flags=[...flags];M.renderResults();status('Image quality · '+flags.length+' review prompt(s)');renderQuality();redrawOverlay();
+ S.qc.flags=[...flags];S.qc.reviewer_assessment=S.qcDecision?.status||'Not assessed';M.renderResults();status('Image quality · '+flags.length+' review prompt(s)');renderQuality();redrawOverlay();
 }
 function renderQuality(){
  const b=$('qualityScore'),d=$('qualityDetails');
@@ -286,6 +286,7 @@ function renderQuality(){
 function qualityDecision(value){
  if(!S.image){toast('Open a source image before reviewing QC.');return;}
  if(!S.qc){toast('Run QC before recording a disposition.');return;}
+ if(value==='accepted'&&!$('qcVisualConfirm').checked){toast('Confirm visual inspection of the original first.');return;}
  if(value!=='accepted'&&!$('qualityNote').value.trim()){toast('Provide a brief reason before flagging or excluding.');return;}
  S.qcDecision={status:value,reason:$('qualityNote').value.slice(0,500),operator_attested:true,expert_credentials_verified:false,
     time:new Date().toISOString(),source_image_id:currentId(),source_preserved:true};
@@ -357,11 +358,11 @@ function renderReference(){
  $('referenceState').textContent=maskLoaded+' · '+(S.manual.length+' manually drawn contour(s), '+S.regions.length+' rectangular proposal(s)');
 }
 function renderReview(){
- const ids=[...S.regions,...S.manual];
+ const ids=[...S.regions,...S.manual].filter(x=>x.status!=='Superseded');
  $('reviewSnapshot').innerHTML='<div class="metric"><span>Case ID</span><b>'+safe(currentId()||'none')+'</b></div>'+
- '<div class="metric"><span>Regions</span><b>'+ids.length+'</b></div>'+
+ '<div class="metric"><span>Total current regions</span><b>'+ids.length+'</b></div>'+
  '<div class="metric"><span>Accepted</span><b>'+ids.filter(x=>x.status==='Accepted').length+'</b></div>'+
- '<div class="metric"><span>Pending review</span><b>'+ids.filter(x=>x.status==='Pending').length+'</b></div>'+
+ '<div class="metric"><span>Edited / awaiting acceptance</span><b>'+ids.filter(x=>x.status==='Edited').length+'</b></div>'+'<div class="metric"><span>Rejected</span><b>'+ids.filter(x=>x.status==='Rejected').length+'</b></div>'+'<div class="metric"><span>Pending review</span><b>'+ids.filter(x=>x.status==='Pending').length+'</b></div>'+
  '<div class="metric"><span>Image QC</span><b>'+safe(S.qcDecision?.status||'Not reviewed')+'</b></div>'+
  '<div class="metric"><span>Segmentation overlay</span><b>'+(maskHasPaint()?'Manual candidate':'None')+'</b></div>'+
  '<p>Model predictions, manual corrections and external reference labels remain separate in exports.</p>';
