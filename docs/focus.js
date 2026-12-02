@@ -158,7 +158,7 @@ function draw(){
  ctx.drawImage(state.image,geometry.x,geometry.y,geometry.width,geometry.height);
  const display=(x,y)=>({x:geometry.x+x*geometry.scale,y:geometry.y+y*geometry.scale});
  for(const r of state.regions){
-  if(r.status==='Rejected')continue;
+  if(r.status==='Rejected'||r.status==='Superseded')continue;
   const x=geometry.x+r.box[0]/1000*geometry.width,y=geometry.y+r.box[1]/1000*geometry.height;
   const width=r.box[2]/1000*geometry.width,height=r.box[3]/1000*geometry.height;
   ctx.save();ctx.strokeStyle=r.status==='Accepted'?'#83e5c8':'#f0cd78';ctx.lineWidth=state.selected===r.id?3:2;
@@ -203,9 +203,11 @@ function setTool(tool){
 }
 function finishOutline(){
  if(state.drawing.length<3){toast('Outline needs at least three points.');return;}
- const name=prompt('Label this visible region (no diagnosis required):','Visible region');
+ const previous=state.replacingId?state.regions.find(x=>x.id===state.replacingId):null;
+ const name=prompt('Label this visible region (no diagnosis required):',previous?.label||'Visible region');
  if(name===null)return;
  state.manual.push({id:'M'+Date.now(),label:name.trim().slice(0,70)||'Visible region',points:state.drawing.map(p=>({x:p.x,y:p.y})),status:'Pending',created_at:new Date().toISOString()});
+ if(previous){previous.status='Superseded';state.replacingId=null;}
  state.drawing=[];setTool('move');setStatus('Manual outline added · review before training');renderResults();openResults();
 }
 function undo(){
@@ -308,6 +310,10 @@ function qc(){
 }
 function reviewRegion(id,decision){
  const item=state.regions.find(r=>r.id===id)||state.manual.find(r=>r.id===id);
+ if(decision==='Redraw'){
+  state.replacingId=id;state.drawing=[];setTool('polygon');setPanel(null);
+  toast('Trace the corrected boundary on the image. Finish with Enter.');return;
+ }
  if(!item)return;
  if(decision==='Edited'){const label=prompt('Correct the region label:',item.label);if(label===null)return;item.label=label.trim().slice(0,70)||item.label;}
  item.status=decision;
@@ -345,21 +351,53 @@ function renderResults(){
   const el=document.createElement('article');el.className='region'+(item.status==='Accepted'?' reviewed':'');
   el.innerHTML='<div class="region-top"><span class="region-title">'+escapeHtml(item.label)+'</span><span class="region-status">'+escapeHtml(item.status)+'</span></div>'+
     '<p>'+(item.source==='AI'?'AI proposal · '+escapeHtml(item.rationale||'Review the image'):'Manual outline · not independently reviewed')+'</p>'+
-    '<div class="region-actions"><button data-action="locate">Locate</button><button data-action="accept">Accept</button><button data-action="edit">Edit</button><button data-action="reject">Reject</button></div>';
+    '<div class="region-actions"><button data-action="locate">Locate</button><button data-action="accept">Accept</button><button data-action="edit">'+(item.source==='AI'?'Redraw':'Rename')+'</button><button data-action="reject">Reject</button></div>';
   el.querySelector('[data-action=locate]').onclick=()=>{state.selected=item.id;draw();setPanel(null);};
   el.querySelector('[data-action=accept]').onclick=()=>reviewRegion(item.id,'Accepted');
-  el.querySelector('[data-action=edit]').onclick=()=>reviewRegion(item.id,'Edited');
+  el.querySelector('[data-action=edit]').onclick=()=>reviewRegion(item.id,item.source==='AI'?'Redraw':'Edited');
   el.querySelector('[data-action=reject]').onclick=()=>reviewRegion(item.id,'Rejected');
   list.append(el);
  }
 }
+function appendInline(root,text){
+ const parts=String(text).split(/(\*\*[^*]+\*\*)/g);
+ for(const part of parts){
+  if(part.startsWith('**')&&part.endsWith('**')&&part.length>4){
+   const strong=document.createElement('strong');strong.textContent=part.slice(2,-2);root.append(strong);
+  }else root.append(document.createTextNode(part));
+ }
+}
+function renderChatMarkdown(root,text){
+ const lines=String(text||'').replace(/\r/g,'').split('\n').slice(0,130);
+ let list=null,listType='';
+ for(const raw of lines){
+  const line=raw.trim();if(!line){list=null;listType='';continue;}
+  if(/^[-*_]{3,}$/.test(line)){list=null;listType='';continue;}
+  const heading=line.match(/^#{1,5}\s+(.+)$/);
+  if(heading){
+   list=null;listType='';
+   const h=document.createElement('h3');appendInline(h,heading[1]);root.append(h);continue;
+  }
+  const bullet=line.match(/^[-*]\s+(.+)$/),numbered=line.match(/^\d+[.)]\s+(.+)$/);
+  if(bullet||numbered){
+   const type=bullet?'ul':'ol';
+   if(!list||listType!==type){list=document.createElement(type);listType=type;root.append(list);}
+   const li=document.createElement('li');appendInline(li,(bullet||numbered)[1]);list.append(li);continue;
+  }
+  list=null;listType='';
+  const quote=line.match(/^>\s*(.+)$/);
+  if(quote){const block=document.createElement('blockquote');appendInline(block,quote[1]);root.append(block);continue;}
+  const p=document.createElement('p');appendInline(p,line);root.append(p);
+ }
+}
+
 function scrollChat(){const b=$('chatMessages');requestAnimationFrame(()=>b.scrollTop=b.scrollHeight);}
 function addMessage(role,text,sources=[],metadata=null){
  const node=document.createElement('div');node.className='message '+role;
  if(role==='user'){node.textContent=text;}
  else{
   const label=document.createElement('div');label.className='message-label';label.textContent='Clippy · research';node.append(label);
-  const p=document.createElement('div');p.style.whiteSpace='pre-wrap';p.textContent=text;node.append(p);
+  const p=document.createElement('div');p.className='rendered-response';renderChatMarkdown(p,text);node.append(p);
   if(sources?.length){
    const refs=document.createElement('div');refs.className='sources';
    for(const s of sources){
