@@ -5,36 +5,36 @@
 <meta name="description" content="Mopec gross pathology research workstation. Public images only, human-reviewed annotations.">
 <title>Mopec · CaptureDX | Insight Workstation</title>
 <link rel="stylesheet" href="/focus.css?v=1.8">
-<link rel="stylesheet" href="/insight.css?v=1.6">
-<script src="/insight-base.js?v=1.6" defer></script>
+<link rel="stylesheet" href="/insight.css?v=2.0">
+<script src="/insight-base.js?v=2.0" defer></script>
 <script src="/vendor/jsQR-1.4.0.js" defer></script>
-<script src="/insight-extra.js?v=1.6" defer></script>
+<script src="/insight-extra.js?v=2.0" defer></script>
 </head>
 <body>
 <div class="app" id="app">
 <header class="topbar">
   <div class="brand" aria-label="Mopec"><span class="brand-mark" aria-hidden="true">◢</span><strong>Mopec</strong><span class="brand-sep"></span><span class="brand-sub">CaptureDX <b style="color:#436779;font-weight:600">/</b> Insight</span></div>
   <div class="topbar-spacer"></div>
-  <span class="research-pill" title="No patient information permitted; clinical use is not authorized">EDUCATION SANDBOX · NO PATIENT DATA</span>
+  <span class="research-pill" title="No patient information permitted; clinical use is not authorized">Research demonstration</span>
   <button id="navToggle" class="icon-button" type="button" title="Toggle navigation" aria-label="Toggle navigation">☰</button>
   <button id="scanCase" class="button subtle" type="button">▣ Scan QR / case</button>
-  <button id="helpBtn" class="icon-button" type="button" aria-label="Help" title="Help">?</button>
+  <button id="helpBtn" hidden class="icon-button" type="button" aria-label="Help" title="Help">?</button>
   <button id="clippyBtn" type="button" class="button clippy-button" aria-expanded="false" aria-controls="sidePanel"><span class="paperclip-icon" aria-hidden="true">✦</span> Insight Assistant</button>
 </header>
 <div class="app-interior">
   <nav class="left-nav" id="leftNav" aria-label="Workstation navigation">
-    <div class="nav-group-title">SPECIMEN WORKSPACE</div>
+    <div class="nav-group-title">Specimen workspace</div>
     <button type="button" data-view="capture" class="nav-link active"><span class="nav-icon">▣</span> Capture & review</button>
     <button type="button" data-view="quality" class="nav-link"><span class="nav-icon">◇</span> Image quality</button>
-    <button type="button" data-view="preprocess" class="nav-link"><span class="nav-icon">◫</span> Preprocessing</button>
+    <button type="button" data-view="preprocess" class="nav-link"><span class="nav-icon">◫</span> Image adjustments</button>
     <button type="button" data-view="vision" class="nav-link"><span class="nav-icon">◎</span> AI analysis</button>
-    <div class="nav-group-title">DATA & VERIFICATION</div>
+    <div class="nav-group-title">Research studio</div>
     <button type="button" data-view="dataset" class="nav-link"><span class="nav-icon">▦</span> Dataset quality</button>
-    <button type="button" data-view="reference" class="nav-link"><span class="nav-icon">✓</span> Ground truth & training</button>
+    <button type="button" data-view="reference" class="nav-link"><span class="nav-icon">✓</span> Reference annotations</button>
     <button type="button" data-view="review" class="nav-link"><span class="nav-icon">≡</span> Review & export</button>
-    <div class="nav-group-title">RESOURCES</div>
+    <div class="nav-group-title">Resources</div>
     <button type="button" data-view="resources" class="nav-link"><span class="nav-icon">▤</span> Reference library</button>
-    <button type="button" id="sidebarHelp" class="nav-link"><span class="nav-icon">?</span> Help</button>
+    <button type="button" id="sidebarHelp" class="nav-link"><span class="nav-icon">?</span> Help center</button>
     <div class="nav-disclaimer">Human-reviewed workflow<br>Research data only · No PHI</div>
   </nav>
   <div class="content-area">
@@ -56,7 +56,7 @@
       <button type="button" role="menuitem" data-menu="source">Image source & privacy</button>
       <button type="button" role="menuitem" data-menu="training">Dataset & validation</button>
       <button type="button" role="menuitem" data-menu="export">Export annotations</button>
-      <button type="button" role="menuitem" data-menu="help">Help & keyboard shortcuts</button>
+      <button type="button" id="themeToggle" role="menuitem">Switch appearance</button>
     </div>
   </div>
 </div>
@@ -68,10 +68,12 @@
     <button class="tool" id="cancelOutlineBtn" type="button" hidden>Cancel</button>
     <button class="tool" data-ext-tool="brush" aria-pressed="false" type="button">Brush</button>
     <button class="tool" data-ext-tool="erase" aria-pressed="false" type="button">Erase</button>
-    <button class="tool" data-ext-tool="detect" aria-pressed="false" type="button">Detect box</button>
-    <button class="tool" data-ext-tool="wand" aria-pressed="false" type="button">Color region</button>
+    <button class="tool" data-ext-tool="detect" aria-pressed="false" type="button">Bounding box</button>
+    <button class="tool" data-ext-tool="wand" aria-pressed="false" type="button">Select by color</button>
     <button class="tool" data-tool="measure" aria-pressed="false" type="button">Measure</button>
-    <button class="tool" id="undoBtn" type="button" title="Undo last outline point or measurement">Undo</button>
+    <button class="tool" id="undoBtn" type="button" title="Undo last editing action">Undo</button>
+    <button class="tool" id="redoBtn" type="button" title="Redo last editing action">Redo</button>
+    <button class="tool" id="calibrateBtn" type="button" title="Calibrate against a known ruler segment">Calibrate</button>
   </div>
   <span class="tool-divider"></span>
   <div class="tool-group quality-controls">
@@ -79,7 +81,7 @@
     <button id="aiBtn" class="button strong" type="button"><span class="ai-dot"></span> Analyze image</button>
     <button id="cancelAiBtn" class="button subtle" type="button" hidden>Cancel</button>
   </div>
-  <div class="toolbar-right">
+  <div class="toolbar-right"><button id="layersBtn" class="button minimal" type="button" aria-haspopup="dialog">Layers</button>
     <button id="resultsBtn" class="button minimal" type="button" aria-expanded="false">Results <span id="resultsCount"></span></button>
     <button id="fitBtn" class="button minimal" type="button">Fit</button>
   </div>
@@ -89,8 +91,8 @@
     <section class="image-stage" id="imageStage" aria-label="Image review">
       <div id="emptyState" class="empty-state">
         <div class="empty-illustration" aria-hidden="true"><svg viewBox="0 0 140 116" width="116"><rect x="14" y="18" width="112" height="80" rx="8" fill="none" stroke="currentColor" stroke-width="4"/><circle cx="45" cy="42" r="8" fill="none" stroke="currentColor" stroke-width="4"/><path d="m22 89 31-26 22 17 20-24 24 33" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/></svg></div>
-        <h2>Open a specimen image</h2><p>Start with an attributed public gross photograph.</p>
-        <button id="emptyOpenBtn" type="button" class="button strong">Open public specimen</button>
+        <h2>Examine a specimen</h2><p>Open a teaching photograph to try image review, annotation and the research assistant.</p>
+        <button id="emptyOpenBtn" type="button" class="button strong">Open kidney example</button>
       </div>
       <canvas id="imageCanvas" aria-label="Gross specimen image with editable annotations" tabindex="0"></canvas>
       <canvas id="annotationOverlay" aria-hidden="true"></canvas>
@@ -109,7 +111,7 @@
   <div id="inspectorScroll" class="inspector-scroll">
     <div class="inspector-view" data-inspector="quality" hidden>
       <p class="tool-intro">Assess technical quality before interpretation or adding an image to a training set.</p>
-      <button class="action-wide" id="qualityScan">Run image QC</button>
+      <button class="action-wide" id="qualityScan">Recheck image quality</button>
       <div class="quality-status" id="qualityScore">Not assessed</div>
       <div id="qualityDetails" class="quality-details">Checks: focus proxy, bright/dark clipping, lighting uniformity, resolution. Technical flags require review.</div>
       <div class="control-row"><label><input type="checkbox" id="showQualityRegions"> Highlight potential glare</label></div>
@@ -133,7 +135,7 @@
     </div>
     <div class="inspector-view" data-inspector="vision" hidden>
       <p class="tool-intro">Review classification hypotheses, localized features, and human segmentation separately.</p>
-      <button class="action-wide" id="analysisNow">Analyze current image</button>
+      <button class="action-wide" id="analysisNow" hidden>Analyze current image</button>
       <div class="field"><label for="annotationLabel">Region label</label><input id="annotationLabel" value="Visible region" maxlength="65" autocomplete="off"></div>
       <div class="field"><label for="brushSize">Brush / eraser size <output id="brushVal">18 px</output></label><input type="range" id="brushSize" min="3" max="65" value="18"></div>
       <div class="field"><label for="wandTolerance">Color region sensitivity <output id="wandVal">30</output></label><input type="range" id="wandTolerance" min="8" max="80" value="30"></div>
@@ -146,7 +148,7 @@
       <div class="subtext" id="classificationStatus">Clinical diagnosis is not established by a gross photograph.</div>
     </div>
     <div class="inspector-view" data-inspector="dataset" hidden>
-      <p class="tool-intro">Audit image provenance, rights, metadata, quality and case-level split integrity.</p>
+      <p class="tool-intro">Check a research dataset manifest for missing metadata, rights and case overlap. This does not verify the image files themselves.</p>
       <div class="dataset-kpis" id="datasetStats">Catalog ready after load.</div>
       <button class="action-wide" id="datasetAudit">Audit public image catalog</button>
       <div id="datasetChecks" class="quality-details">No audit run.</div>
@@ -157,7 +159,7 @@
       <h3>Source collections</h3><div id="datasetSources" class="source-list"></div>
     </div>
     <div class="inspector-view" data-inspector="reference" hidden>
-      <p class="tool-intro">Create reference candidates, document independent review and evaluate models only on held-out cases.</p>
+      <p class="tool-intro">Compare candidate outlines with independent reference masks. Export records for later model development; this page does not train a model.</p>
       <div id="referenceState" class="quality-status">No independent reference loaded</div>
       <div class="stack-buttons"><button id="openTrainingDialog">Reference-mask review & export</button><button id="downloadHandoff">Download case handoff JSON</button></div>
       <div class="inspector-rule"></div>
@@ -185,7 +187,7 @@
   </main>
   <aside id="sidePanel" class="side-panel" aria-label="Mopec Insight assistant and review" hidden>
     <div class="panel-head"><div><div class="panel-kicker" id="panelKicker">ASSISTANT</div><h2 id="panelTitle">Mopec Insight</h2></div><button class="icon-button" type="button" id="closePanel" aria-label="Close panel">×</button></div>
-    <section id="resultsView" class="panel-body">
+    <div class="insight-tabs" role="group" aria-label="Inspector tabs"><button id="findingsTab" type="button">Findings</button><button id="assistantTab" type="button">Assistant</button></div><section id="resultsView" class="panel-body">
       <div id="qcSummary" class="summary" hidden></div>
       <div id="modelSummary" class="summary" hidden></div>
       <div class="list-heading"><h3>Regions <span id="regionCount" class="count"></span></h3><button class="text-button" type="button" id="reviewBtn">Review & export</button></div>
@@ -198,8 +200,8 @@
       </div>
       <form id="chatForm" class="chat-entry">
         <div class="chat-context-row"><label><input type="checkbox" id="includeImage" checked> Include image</label><span id="chatModel">Research AI</span></div>
-        <div class="chat-entry-row"><textarea id="chatInput" rows="2" maxlength="650" placeholder="Ask Insight about this specimen…" aria-label="Ask Insight"></textarea><button type="submit" id="sendBtn" class="send-button" aria-label="Send question">➤</button></div>
-        <div class="chat-privacy">Source status is shown with citations. No patient-identifying content or restricted hospital data in this sandbox.</div>
+        <div class="chat-entry-row"><textarea id="chatInput" rows="2" maxlength="650" placeholder="Ask Insight about this specimen…" aria-label="Ask Insight"></textarea><button type="submit" id="sendBtn" class="send-button" aria-label="Send question">➤</button><button type="button" id="cancelChat" class="button subtle" hidden>Cancel</button></div>
+        <div class="chat-privacy">Research only. Check references and do not enter patient information.</div>
       </form>
     </section>
   </aside>
