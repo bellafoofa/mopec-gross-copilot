@@ -189,8 +189,8 @@ function draw(){
   if(r.source==='AI'&&!analysisCurrent())continue;
   const x=geometry.x+r.box[0]/1000*geometry.width,y=geometry.y+r.box[1]/1000*geometry.height;
   const width=r.box[2]/1000*geometry.width,height=r.box[3]/1000*geometry.height;
-  ctx.save();ctx.strokeStyle=r.status==='Accepted'?'#83e5c8':'#f0cd78';ctx.lineWidth=state.selected===r.id?3:1.5;ctx.globalAlpha=state.selected&&state.selected!==r.id ? .62 : 1;
-  ctx.setLineDash(r.status==='Accepted'?[]:[7,5]);ctx.strokeRect(x,y,width,height);ctx.setLineDash([]);
+  ctx.save();ctx.strokeStyle=r.status==='Accepted'?'#83e5c8':r.review_tier==='broad'?'#a6c9eb':r.review_tier==='uncertain'?'#f3b98c':'#f0cd78';ctx.lineWidth=state.selected===r.id?3:1.5;ctx.globalAlpha=state.selected&&state.selected!==r.id ? .62 : 1;
+  ctx.setLineDash(r.status==='Accepted'?[]:r.review_tier==='broad'?[3,6]:[7,5]);ctx.strokeRect(x,y,width,height);ctx.setLineDash([]);
   if(state.layerOptions?.labels!==false&&x+width>0&&y+height>0&&x<w&&y<h)labels.push({r,x,y,width,height});
   if(state.selected===r.id&&state.tool==='select'){ctx.fillStyle='#fff';ctx.strokeStyle='#365e70';for(const [a,z] of [[x,y],[x+width,y],[x,y+height],[x+width,y+height]]){ctx.fillRect(a-4,z-4,8,8);ctx.strokeRect(a-4,z-4,8,8);}}ctx.restore();
  }
@@ -323,17 +323,54 @@ function repeatability(old,now){
  pairs.sort((a,b)=>b.iou-a.iou);const a=new Set(),b=new Set(),matched=[];for(const p of pairs)if(!a.has(p.i)&&!b.has(p.j)){a.add(p.i);b.add(p.j);matched.push(p.iou);}
  return {previous:old.length,current:now.length,matched:matched.length,mean_matched_iou:matched.length?matched.reduce((s,x)=>s+x,0)/matched.length:null,threshold:.5,not_accuracy:true};
 }
+
+function geometryOK(x){const a=x?.box;return Array.isArray(a)&&a.length===4&&a.every(Number.isFinite)&&a[0]>=0&&a[1]>=0&&a[2]>0&&a[3]>0&&a[0]+a[2]<=1000.01&&a[1]+a[3]<=1000.01;}
+function displayProposals(raw,broad=[]){
+ const items=[];const add=x=>{if(!geometryOK(x))return;if(items.some(y=>boxIoU(x.box,y.box)>.72))return;items.push(x);};
+ for(const x of raw.filter(x=>x.crop_check==='agrees'&&!x.scope_warning))add({...x,review_tier:'individual',rationale:'Detector and crop check agree; review the location and label.'});
+ for(const x of raw.filter(x=>['uncertain','unavailable'].includes(x.crop_check)&&!x.scope_warning))add({...x,review_tier:'uncertain',label:'Possible '+String(x.label||'visible feature').toLowerCase(),rationale:'Detector located a candidate; crop verification '+(x.crop_check==='unavailable'?'was unavailable.':'was inconclusive.')+' Inspect before accepting.'});
+ for(const x of [...broad,...raw.filter(x=>x.crop_check==='distributed'||x.scope_warning)]){if(items.length>=12)break;add({...x,label:'Broad feature region',review_tier:'broad',crop_check:x.crop_check||'not_checked',rationale:'Detector identified a broad area while searching for '+String(x.label||'a feature').toLowerCase()+'. Not an isolated object; refine or review manually.'});}
+ return items.slice(0,12);
+}
+function summarizeProposals(items){
+ const individual=items.filter(x=>x.review_tier==='individual').length,uncertain=items.filter(x=>x.review_tier==='uncertain').length,broad=items.filter(x=>x.review_tier==='broad').length;
+ return items.length?individual+' individual proposals, '+uncertain+' uncertain candidates, '+broad+' broad search regions.':'No usable coordinates returned by the detector.';
+}
+async function automaticTileSearch(result,ctrl,key,image){
+ const broad=(result.scope_excluded||[]).filter(geometryOK);
+ const narrow=(result.candidates||[]).filter(geometryOK);
+ if(narrow.filter(x=>x.review_tier==='individual').length>=3&&!broad.length)return;
+ if(result.localization_error)return;
+ const counts={};for(const r of broad)counts[r.target_id]=(counts[r.target_id]||0)+1;
+ const focus=Object.keys(counts).sort((a,b)=>counts[b]-counts[a])[0]||'rounded';
+ const profile=state.localizationProfile||'morphology';if(profile==='renal_landmarks'&&!broad.length)return;
+ const tiles=splitRegionTiles([0,0,1000,1000]);
+ const batches=await Promise.all(tiles.map(async tile=>{try{
+ const r=await fetch('/api/insight/detect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:tileCrop(tile),profile,target_id:focus}),signal:ctrl.signal});if(!r.ok)throw Error('tile unavailable');const v=await r.json();
+ return {status:v.status,items:(v.candidates||[]).filter(geometryOK).map(x=>({...x,box:mapTileBox(tile,x.box),refinement_source:tile})),broad_count:(v.scope_excluded||[]).length};
+ }catch{return {status:'failed',items:[],broad_count:0};}}));
+ if(ctrl.signal.aborted||state.image!==image||currentAnalysisKey()!==key)return;
+ const kept=[];for(const x of batches.flatMap(x=>x.items)){if(!geometryOK(x)||narrow.some(y=>y.review_tier==='individual'&&boxIoU(x.box,y.box)>.55)||kept.some(y=>boxIoU(x.box,y.box)>.55))continue;kept.push(x);}
+ const extra={status:batches.some(x=>x.status==='failed'||x.status==='partial')?'partial':'preliminary',candidates:kept.slice(0,8).map((x,i)=>({...x,id:'D'+(i+1)})),scope_excluded:[],searches:[],review_budget_excluded:Math.max(0,kept.length-8)};
+ await reviewDetectorCrops(extra,ctrl,key,image);
+ if(ctrl.signal.aborted||state.image!==image||currentAnalysisKey()!==key)return;
+ result.auto_refinement={target:focus,tiles:batches.map(x=>({status:x.status,proposals:x.items.length,broad_count:x.broad_count})),raw_candidates:extra.raw_candidates,displayed:extra.candidates};
+ const combined=[...narrow.filter(x=>x.review_tier==='individual'),...extra.candidates.filter(x=>x.review_tier==='individual'),...narrow.filter(x=>x.review_tier==='uncertain'),...extra.candidates.filter(x=>x.review_tier==='uncertain'),...narrow.filter(x=>x.review_tier==='broad'),...extra.candidates.filter(x=>x.review_tier==='broad')];
+ result.candidates=combined.filter((x,i)=>!combined.slice(0,i).some(y=>boxIoU(x.box,y.box)>.72)).slice(0,12);
+ result.status='partial';result.morphology=summarizeProposals(result.candidates)+' Finer-scale search attempted; review the complete image.';
+}
+
 async function reviewDetectorCrops(result,ctrl,key,image){
  const valid=(result.candidates||[]).filter(x=>x&&/^D\d{1,2}$/.test(x.id)&&Array.isArray(x.box)&&x.box.length===4&&x.box.every(Number.isFinite)&&x.box[0]>=0&&x.box[1]>=0&&x.box[2]>0&&x.box[3]>0&&x.box[0]+x.box[2]<=1000.01&&x.box[1]+x.box[3]<=1000.01).slice(0,12);
  const batches=[];for(let i=0;i<valid.length;i+=4)batches.push(valid.slice(i,i+4));
  const groups=await Promise.all(batches.map(async batch=>{if(ctrl.signal.aborted||state.image!==image||currentAnalysisKey()!==key)return [];try{const response=await fetch('/api/insight/check-crops',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({crops:batch.map(x=>({id:x.id,target_id:x.target_id,image:exactDetectorCrop(x.box)}))}),signal:ctrl.signal});if(!response.ok)throw Error('Crop check unavailable');const v=await response.json();return Array.isArray(v.checks)?v.checks:[];}catch{return batch.map(x=>({id:x.id,check:'unavailable'}));}}));
  const checks=groups.flat();result.raw_candidates=valid.map(x=>({...x,crop_check:checks.find(z=>z.id===x.id)?.check||'unavailable'}));result.crop_checks=result.raw_candidates.map(x=>({id:x.id,check:x.crop_check}));
- result.candidates=result.raw_candidates.filter(x=>x.crop_check==='agrees'&&!x.scope_warning).map(x=>({...x,rationale:'Detection and cropped-image model check agree; confirm visually.'}));
+ result.candidates=displayProposals(result.raw_candidates,result.scope_excluded||[]);
  for(const x of result.candidates){if(result.candidates.some(y=>x.id!==y.id&&x.target_id!==y.target_id&&boxIoU(x.box,y.box)>=.55)){x.overlap_warning=true;x.rationale+=' Overlaps another category; resolve during review.';}}
- const withheld=result.raw_candidates.length-result.candidates.length;
- const incomplete=result.status==='partial'||result.review_budget_excluded>0||(result.scope_excluded||[]).length>0||result.searches?.some(x=>x.truncated||x.invalid_count>0)||result.crop_checks.some(x=>x.check==='uncertain'||x.check==='unavailable'||x.check==='distributed');
+ const withheld=result.raw_candidates.filter(x=>x.crop_check==='disagrees').length;
+ const incomplete=result.candidates.some(x=>x.review_tier!=='individual')||result.status==='partial'||result.review_budget_excluded>0||(result.scope_excluded||[]).length>0||result.searches?.some(x=>x.truncated||x.invalid_count>0)||result.crop_checks.some(x=>x.check==='uncertain'||x.check==='unavailable'||x.check==='distributed');
  result.status=incomplete?'partial':result.candidates.length?'preliminary':'no_localized_proposals';
- result.morphology=result.candidates.length?result.candidates.length+' individual region proposals passed scope and crop checks. '+(withheld?withheld+' were withheld. ':''):'No region met the automated localization and crop-check rules. ';
+ result.morphology=summarizeProposals(result.candidates)+' '+(withheld?withheld+' rejected by crop check. ':'');
  result.morphology+=(incomplete?'Search incomplete; review the whole photograph. ':'')+'This does not establish normal tissue or exclude other findings.';
 }
 
@@ -371,7 +408,7 @@ async function runRefine(target){
   for(const candidate of batches.flatMap(x=>x.candidates)){if(!Array.isArray(candidate.box)||candidate.box.length!==4||!candidate.box.every(Number.isFinite)||candidate.box[0]<0||candidate.box[1]<0||candidate.box[2]<=0||candidate.box[3]<=0||candidate.box[0]+candidate.box[2]>1000.01||candidate.box[1]+candidate.box[3]>1000.01)continue;if(existing.some(x=>boxIoU(x.box,candidate.box)>.5)||kept.some(x=>boxIoU(x.box,candidate.box)>.5))continue;kept.push(candidate);}
   const raw=kept.slice(0,12).map((x,i)=>({...x,id:'D'+(i+1)}));const result={status:batches.some(x=>x.status==='failed'||x.status==='partial')?'partial':'preliminary',candidates:raw,searches:[],scope_excluded:[],review_budget_excluded:Math.max(0,kept.length-12)};
   await reviewDetectorCrops(result,ctrl,key,image);if(ctrl.signal.aborted||state.image!==image||currentAnalysisKey()!==key||state.request!==ctrl)return;
-  const selected=result.candidates.map((x,i)=>({id:'AI-TILE-'+Date.now()+'-'+i,label:x.label,rationale:'Tiled localization + crop check; verify visually.',box:x.box,original_box:[...x.box],status:'Pending',source:'AI',model:state.analysis.model,analysis_input:key,target_id:x.target_id,crop_check:x.crop_check,refinement_source:target.box}));
+  const selected=result.candidates.map((x,i)=>({id:'AI-TILE-'+Date.now()+'-'+i,label:x.label,rationale:x.rationale,review_tier:x.review_tier||'uncertain',box:x.box,original_box:[...x.box],status:'Pending',source:'AI',model:state.analysis.model,analysis_input:key,target_id:x.target_id,crop_check:x.crop_check,refinement_source:target.box}));
   state.regions.push(...selected);ensureRegionNames();
   state.localizationRuns=[...(state.localizationRuns||[]),{at:new Date().toISOString(),input_key:key,method:'four overlapping tiles',target:target.target_id,parent_box:target.box,tiles:batches.map(x=>({tile:x.tile,status:x.status,raw:x.candidates.length,scope_excluded:x.scope_excluded?.length||0})),proposals:result.raw_candidates,displayed:result.candidates,status:result.status,elapsed_ms:Math.round(performance.now()-started)}].slice(-6);
   if(selected.length){chooseRegion(selected[0].id);state.analysis.refined_count=(state.analysis.refined_count||0)+selected.length;}setReviewView('regions');openResults();draw();setStatus(selected.length+' additional individual proposals · '+(result.status==='partial'?'incomplete search · ':'')+'review required');toast(selected.length?selected.length+' additional proposals added without replacing your review.':'No additional isolated regions passed the checks. Existing findings preserved.');
@@ -384,7 +421,7 @@ function analyze({force=false}={}){
  const startedAt=performance.now();
  if(state.working)return;
  const inputImage=state.image,analysisKey=currentAnalysisKey();
- if(!force&&state.analysis&&state.analysisKey===analysisKey){openResults();toast('Showing the existing result for this image.');return;}
+ if(!force&&state.analysis&&state.analysisKey===analysisKey&&state.analysis.candidates?.filter(x=>x.review_tier==='individual').length>=3){openResults();toast('Showing the existing result for this image.');return;}
  state.working=true;$('aiBtn').disabled=true;$('aiBtn').textContent='Analyzing…';$('cancelAiBtn').hidden=false;
  setStatus('Research AI is analyzing the image…');
  const ctrl=new AbortController();state.request=ctrl;
@@ -397,6 +434,7 @@ function analyze({force=false}={}){
   const receivedAt=performance.now();phase='Checking region crops';const raw=res?.ok?await res.json().catch(()=>null):null;const result=raw&&Array.isArray(raw.candidates)?raw:{status:'partial',model:'Localization unavailable',candidates:[],searches:[],review_budget_excluded:0,localization_error:'Localization unavailable; interpretation is separate.'};
   if(state.image!==inputImage||ctrl.signal.aborted||state.request!==ctrl)return;
   await reviewDetectorCrops(result,ctrl,analysisKey,inputImage);
+  phase='Refining smaller structures';const refineCtrl=new AbortController();const stopRefinement=()=>refineCtrl.abort();ctrl.signal.addEventListener('abort',stopRefinement,{once:true});const refineTimer=setTimeout(stopRefinement,12000);try{await automaticTileSearch(result,refineCtrl,analysisKey,inputImage);}finally{clearTimeout(refineTimer);ctrl.signal.removeEventListener('abort',stopRefinement);}if(refineCtrl.signal.aborted&&!ctrl.signal.aborted){result.status='partial';result.morphology=summarizeProposals(result.candidates)+' Smaller-region search timed out; initial candidates retained.';}
   phase='Completing interpretation';const interpretationResult=await interpretation;
   result.interpretation=interpretationResult?.answer?{answer:String(interpretationResult.answer),sources:interpretationResult.sources||[],model:interpretationResult.model||null,type:interpretationResult.type}:null;
   result.localization_summary=result.morphology;
@@ -404,13 +442,13 @@ function analyze({force=false}={}){
   if(state.image!==inputImage||ctrl.signal.aborted||state.request!==ctrl)return;
   const currentKey=currentAnalysisKey();if(currentKey!==analysisKey){setStatus('Analysis input changed. Run analysis again.');return;}
   const previous=(state.localizationRuns||[]).filter(r=>r.input_key===analysisKey&&!r.method).at(-1);result.repeatability=previous?{...repeatability(previous.displayed,result.candidates),incomplete_run:previous.status==='partial'||result.status==='partial'}:null;
-  state.localizationRuns=[...(state.localizationRuns||[]),{at:new Date().toISOString(),input_key:analysisKey,interpretation:result.interpretation,model:result.model,searches:result.searches,checks:result.crop_checks,proposals:result.raw_candidates,scope_excluded:result.scope_excluded||[],displayed:result.candidates,repeatability:result.repeatability,status:result.status,elapsed_ms:Math.round(performance.now()-startedAt)}].slice(-6);
+  state.localizationRuns=[...(state.localizationRuns||[]),{at:new Date().toISOString(),input_key:analysisKey,interpretation:result.interpretation,model:result.model,searches:result.searches,checks:result.crop_checks,proposals:result.raw_candidates,scope_excluded:result.scope_excluded||[],auto_refinement:result.auto_refinement||null,displayed:result.candidates,repeatability:result.repeatability,status:result.status,elapsed_ms:Math.round(performance.now()-startedAt)}].slice(-6);
   state.analysis=result;state.analysisKey=analysisKey;state.analysisLatencyMs=Math.round(performance.now()-startedAt);state.analysisTiming={encode_ms:Math.round(encodedAt-startedAt),request_ms:Math.round(receivedAt-encodedAt),parse_ms:Math.round(performance.now()-receivedAt)};
-  state.regions=[...state.regions.filter(r=>r.source==='Manual'||r.source==='AI').map(r=>r.source==='AI'&&r.status!=='Superseded'?{...r,status:'Superseded',prior_status:r.status}:r),...(result.candidates||[]).filter(x=>Array.isArray(x.box)&&x.box.length===4&&x.box.every(Number.isFinite))
+  const preserveReviewed=state.regions.filter(r=>r.source==='AI'&&r.status==='Accepted'&&r.analysis_input===analysisKey);state.regions=[...state.regions.filter(r=>r.source==='Manual'||r.source==='AI').map(r=>r.source==='AI'&&r.status!=='Superseded'&&!preserveReviewed.includes(r)?{...r,status:'Superseded',prior_status:r.status}:r),...(result.candidates||[]).filter(x=>geometryOK(x)&&!preserveReviewed.some(r=>boxIoU(r.box,x.box)>.65))
   .map((x,i)=>({id:'AI-'+Date.now()+'-'+i,label:String(x.label||'Candidate region'),rationale:String(x.rationale||''),
-    box:x.box.map(Number),original_box:x.box.map(Number),status:'Pending',source:'AI',model:result.model||'Unknown',analysis_input:analysisKey,target_id:x.target_id,crop_check:x.crop_check,overlap_warning:!!x.overlap_warning}))];
-  setStatus(result.candidates.length+' localized proposals · '+(state.analysisLatencyMs/1000).toFixed(1)+' s'+(result.status==='partial'?' · incomplete search':' · needs review'));
-  ensureRegionNames();setReviewView('assessment');state.regionContextId=null;state.lastRegionId=null;state.suppressAutoRegion=false;syncRegionChip(null);state.measureRegionId=null;state.linkMeasurement=false;state.selected=state.regions.find(r=>r.status==='Pending'&&r.source==='AI')?.id||null;state.isolateBox=false;$('isolateBox').checked=false;renderResults();openResults();draw();requestAnimationFrame(()=>{if(state.activePanel==='results')$('resultsView').scrollTop=0;});
+    box:x.box.map(Number),original_box:x.box.map(Number),status:'Pending',source:'AI',model:result.model||'Unknown',analysis_input:analysisKey,target_id:x.target_id,crop_check:x.crop_check,review_tier:x.review_tier||'uncertain',refinement_source:x.refinement_source||null,overlap_warning:!!x.overlap_warning}))];
+  setStatus(result.candidates.length+' candidate regions · '+(state.analysisLatencyMs/1000).toFixed(1)+' s'+(result.status==='partial'?' · incomplete search':' · needs review'));
+  ensureRegionNames();setReviewView(result.candidates.length?'regions':'assessment');state.regionContextId=null;state.lastRegionId=null;state.suppressAutoRegion=false;syncRegionChip(null);state.measureRegionId=null;state.linkMeasurement=false;state.selected=state.regions.find(r=>r.status==='Pending'&&r.source==='AI')?.id||null;state.isolateBox=false;$('isolateBox').checked=false;renderResults();openResults();draw();requestAnimationFrame(()=>{if(state.activePanel==='results')$('resultsView').scrollTop=0;});
  }catch(e){if(state.request!==ctrl)return;if(ctrl.signal.aborted){setStatus('AI analysis cancelled or timed out · image and annotations remain available');toast('AI unavailable. Continue with local QC or manual outline.');}
   else{setStatus('AI unavailable · manual tools remain available');toast(e.message);}}
  finally{clearTimeout(timeout);clearInterval(tick);if(state.request!==ctrl)return;clock.hidden=true;state.working=false;state.request=null;$('aiBtn').disabled=false;$('aiBtn').innerHTML="<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5\"/><circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"m15 15 3 3\"/></svg> Analyze image";$('cancelAiBtn').hidden=true;}
@@ -449,8 +487,9 @@ function reviewRegion(id,decision){
   toast('Trace the corrected boundary on the image. Finish with Enter.');return;
  }
  if(!item)return;
+ if(decision==='Accepted'&&item.review_tier==='broad'){toast('Broad search regions are not individual findings. Trace a specific structure or rename and classify it manually first.');return;}
  if(decision==='Accepted'&&item.mask_geometry_review_required){if(!confirm('The box was edited after the mask was attached. Confirm that the attached mask still matches this region.'))return;}
- if(decision==='Edited'){const label=prompt('Correct the region label:',item.label);if(label===null)return;rememberEdit();item.label=label.trim().slice(0,70)||item.label;}else rememberEdit();
+ if(decision==='Edited'){const label=prompt('Correct the region label:',item.label);if(label===null)return;rememberEdit();item.label=label.trim().slice(0,70)||item.label;if(item.review_tier==='broad'&&label.trim()&&label.trim()!=='Broad feature region')item.review_tier='operator_labeled';}else rememberEdit();
  item.status=decision;if(decision==='Accepted')item.mask_geometry_review_required=false;
  if(decision==='Accepted'||decision==='Rejected'){const next=state.regions.find(r=>r.status==='Pending'&&r.id!==id);if(next)chooseRegion(next.id);else if(decision==='Rejected'&&state.selected===id){state.selected=null;state.regionContextId=null;syncRegionChip(null);state.isolateBox=false;$('isolateBox').checked=false;}}
  renderResults();draw();setStatus('Region '+item.label+' · '+decision+' by research user');
@@ -474,7 +513,7 @@ function renderResults(){
  if(state.analysis){
   const a=state.analysis;
   const readable=escapeHtml(a.localization_summary||a.morphology||'No localized regions returned.');
-  if(a.searches){const r=a.repeatability;$('localizationDetails').innerHTML=(a.localization_error?'<p>'+escapeHtml(a.localization_error)+'</p>':'')+'<p>Search targets: '+a.searches.map(s=>escapeHtml(s.label)+': '+escapeHtml(s.status==='failed'?'unavailable':String(s.raw_count)+' raw candidates')).join(' · ')+'</p><p>'+((a.scope_excluded||[]).length)+' broad candidates withheld before crop checking. '+a.raw_candidates.length+' crop checks · '+a.candidates.length+' initial proposals shown'+(a.refined_count?' · '+a.refined_count+' added by refinement':'')+' · '+(a.raw_candidates.length-a.candidates.length)+' withheld (including uncertain or distributed findings) · '+(a.review_budget_excluded||0)+' outside review budget</p><p>Automated agreement is not independent validation. Search targets are limited, not exhaustive.</p>'+(r?'<p>Repeat run: '+r.matched+' matched of '+r.previous+' previous / '+r.current+' current proposals (IoU ≥ 0.50). '+(r.mean_matched_iou===null?'No matched pair.':'Mean matched IoU: '+r.mean_matched_iou.toFixed(2))+'. '+(r.incomplete_run?'At least one run was incomplete. ':'')+'Repeatability is not accuracy.</p>':'');}
+  if(a.searches){const r=a.repeatability;$('localizationDetails').innerHTML=(a.localization_error?'<p>'+escapeHtml(a.localization_error)+'</p>':'')+'<p>Search targets: '+a.searches.map(s=>escapeHtml(s.label)+': '+escapeHtml(s.status==='failed'?'unavailable':String(s.raw_count)+' raw candidates')).join(' · ')+'</p><p>'+((a.scope_excluded||[]).length)+' broad candidates identified before crop checking. '+a.raw_candidates.length+' crop checks · '+a.candidates.length+' initial proposals shown'+(a.refined_count?' · '+a.refined_count+' added by refinement':'')+' · '+(a.raw_candidates.filter(x=>x.crop_check==='disagrees').length)+' rejected by crop check · '+(a.review_budget_excluded||0)+' outside review budget</p><p>Automated agreement is not independent validation. Search targets are limited, not exhaustive.</p>'+(r?'<p>Repeat run: '+r.matched+' matched of '+r.previous+' previous / '+r.current+' current proposals (IoU ≥ 0.50). '+(r.mean_matched_iou===null?'No matched pair.':'Mean matched IoU: '+r.mean_matched_iou.toFixed(2))+'. '+(r.incomplete_run?'At least one run was incomplete. ':'')+'Repeatability is not accuracy.</p>':'');}
   const activeKey=currentAnalysisKey();
   const stale=state.analysisKey!==activeKey;
   x.innerHTML='<h3>Specimen interpretation</h3><p class="evidence-note">AI assessment · professional review required</p>'+(stale?'<p class="warning">Analysis input changed. Reanalyze before comparing.</p>':'')+'<div id="interpretationBody" class="interpretation-body"></div><div id="interpretationRefs" class="interpretation-refs"></div><details><summary>Localization summary</summary><p>'+readable+'</p></details><details><summary>Model, timing & limitations</summary><p>Localization model: '+escapeHtml(a.model||'Unknown')+'</p><p>Interpretation model: '+escapeHtml(a.interpretation?.model||'Unavailable')+'</p><p>Elapsed: '+(state.analysisLatencyMs? (state.analysisLatencyMs/1000).toFixed(1)+' s':'Not recorded')+'</p><p>Request: '+(state.analysisTiming?state.analysisTiming.request_ms+' ms':'Not measured')+'</p><p>Organ hypothesis: '+escapeHtml(a.organ_hypothesis||'Not established')+'</p><p>Confidence: not available. No held-out expert evaluation or probability calibration has been completed. Gross images alone do not establish diagnosis.</p></details>';
@@ -483,17 +522,17 @@ function renderResults(){
  }
  $('refineBroad').hidden=!analysisCurrent()||!(state.analysis?.scope_excluded||[]).length;$('refineBroad').disabled=state.working;$('compareReference').hidden=!analysisCurrent();$('rerunAnalysis').hidden=!state.analysis;
  const list=$('regionsList'),items=currentFindings();const active=items.filter(r=>r.status!=='Rejected'&&(r.source!=='AI'||analysisCurrent()));if(!active.some(r=>r.id===state.selected))state.selected=active[0]?.id||null;const at=active.findIndex(r=>r.id===state.selected);$('findingPosition').textContent=at>=0?(at+1)+' / '+active.length+' findings':'0 findings';$('previousFinding').disabled=at<=0;$('nextFinding').disabled=at<0||at>=active.length-1;
- if(!items.length){list.innerHTML='<p class="muted">'+(state.analysis?'No localized regions passed screening. Read the specimen interpretation above, then inspect or annotate the image manually.':'No regions yet. Draw an outline or request preliminary AI suggestions.')+'</p>';return;}
+ if(!items.length){list.innerHTML='<p class="muted">'+(state.analysis?'No usable locations returned. Open Assessment for the specimen interpretation, or retry Analyze image.':'No regions yet. Draw an outline or request preliminary AI suggestions.')+'</p>';return;}
  list.innerHTML='';
  for(const item of items){
   const el=document.createElement('article');el.className='region'+(item.status==='Accepted'?' reviewed':'')+(state.selected===item.id?' selected':'');
-  const wide=item.box&&item.box[2]*item.box[3]>=180000;el.innerHTML='<div class="region-top"><button class="region-title text-button" data-action="select" type="button">'+escapeHtml(regionName(item)+' · '+item.label)+'</button><span class="region-status">'+escapeHtml(item.status)+'</span></div>'+
+  const wide=item.review_tier==='broad';el.innerHTML='<div class="region-top"><button class="region-title text-button" data-action="select" type="button">'+escapeHtml(regionName(item)+' · '+item.label)+'</button><span class="region-status">'+escapeHtml(item.status==='Pending'?(item.review_tier==='broad'?'Broad region':item.review_tier==='uncertain'?'Uncertain':'Pending'):item.status)+'</span></div>'+
     '<p>'+(item.source==='AI'?'AI proposal · '+escapeHtml(item.rationale||'Review the image')+(wide?' · Broad region; inspect localization.':''):
     item.source==='Manual'?'User-drawn detection box · '+escapeHtml(item.rationale||'Review coordinates'):'Human-drawn outline · independent reference not established')+'</p>'+
     '<div class="region-actions"><button data-action="locate" hidden>Locate</button><button data-action="accept">Accept</button><button data-action="edit">'+(item.box?'Edit box':'Rename')+'</button><button data-action="rename">Rename</button><button data-action="trace">Trace boundary</button><button data-action="mask">Refine mask</button><button data-action="measure">Measure region</button><button data-action="reject">Reject</button><button data-action="ask">Ask Insight</button></div>';
   if(item.source==='AI'&&!analysisCurrent())el.querySelectorAll('button').forEach(btn=>btn.disabled=true);
   el.querySelector('[data-action=select]').onclick=()=>el.querySelector('[data-action=locate]').click();el.querySelector('[data-action=locate]').onclick=()=>{chooseRegion(item.id);setTool('select');draw();renderResults();};
-  el.querySelector('[data-action=accept]').onclick=()=>reviewRegion(item.id,'Accepted');
+  el.querySelector('[data-action=accept]').disabled=item.review_tier==='broad'||(item.source==='AI'&&!analysisCurrent());el.querySelector('[data-action=accept]').onclick=()=>reviewRegion(item.id,'Accepted');
   el.querySelector('[data-action=edit]').onclick=()=>{if(item.box){state.selected=item.id;document.querySelector('[data-tool=select]').click();draw();renderResults();toast('Drag the box or its corner handles.');}else reviewRegion(item.id,'Edited');};
   el.querySelector('[data-action=mask]').hidden=item.status==='Rejected';el.querySelector('[data-action=mask]').onclick=()=>window.MopecInsightBridge?.editMaskFor?.(item.id);
   el.querySelector('[data-action=trace]').hidden=item.status==='Rejected'||!item.box;el.querySelector('[data-action=trace]').onclick=()=>reviewRegion(item.id,'Redraw');
@@ -518,26 +557,26 @@ function appendInline(root,text){
  }
 }
 function renderChatMarkdown(root,text){
- const lines=String(text||'').replace(/\r/g,'').split('\n').slice(0,130);
- let list=null,listType='';
+ const lines=String(text||'').replace(/\r/g,'').replace(/,\s*\n+\s*(?=[a-z])/g,', ').split('\n').slice(0,130);
+ let list=null,listType='',paragraph=null;
  for(const raw of lines){
-  const line=raw.trim();if(!line){list=null;listType='';continue;}
-  if(/^[-*_]{3,}$/.test(line)){list=null;listType='';continue;}
-  const heading=line.match(/^#{1,5}\s+(.+)$/);
+  const line=raw.trim();if(!line){list=null;listType='';paragraph=null;continue;}
+  if(/^[-*_]{3,}$/.test(line)){list=null;listType='';paragraph=null;continue;}
+  const heading=line.match(/^#{1,5}\s+(.+)$/)||line.match(/^\*\*([^*]+)\*\*:?$/);
   if(heading){
-   list=null;listType='';
+   list=null;listType='';paragraph=null;
    const h=document.createElement('h3');appendInline(h,heading[1]);root.append(h);continue;
   }
   const bullet=line.match(/^[-*]\s+(.+)$/),numbered=line.match(/^\d+[.)]\s+(.+)$/);
   if(bullet||numbered){
-   const type=bullet?'ul':'ol';
+   paragraph=null;const type=bullet?'ul':'ol';
    if(!list||listType!==type){list=document.createElement(type);listType=type;root.append(list);}
    const li=document.createElement('li');appendInline(li,(bullet||numbered)[1]);list.append(li);continue;
   }
   list=null;listType='';
   const quote=line.match(/^>\s*(.+)$/);
-  if(quote){const block=document.createElement('blockquote');appendInline(block,quote[1]);root.append(block);continue;}
-  const p=document.createElement('p');appendInline(p,line);root.append(p);
+  if(quote){paragraph=null;const block=document.createElement('blockquote');appendInline(block,quote[1]);root.append(block);continue;}
+  if(!paragraph){paragraph=document.createElement('p');root.append(paragraph);}else paragraph.append(document.createTextNode(' '));appendInline(paragraph,line);
  }
 }
 
@@ -673,7 +712,7 @@ function normalizedPoints(points){return points.map(p=>[+((p.x/state.naturalWidt
 function buildRecord(){
  const entry=state.entry||{};
  const decisions=[...state.regions.map(r=>({origin:r.source==='Manual'?'Human detection box':'AI proposal',id:r.id,display_id:regionName(r),label:r.label,mask_rle:r.mask_rle||null,mask_geometry_review_required:!!r.mask_geometry_review_required,box_xywh_normalized_1000:r.box,status:r.status,rationale:r.rationale,
-    model:r.model,prior_status:r.prior_status||null,analysis_input:r.analysis_input||null,detector_target:r.target_id||null,crop_check:r.crop_check||null,refinement_source:r.refinement_source||null,overlap_warning:!!r.overlap_warning,reference_standard:false,original_ai_box_xywh_normalized_1000:r.source==='AI'?(r.original_box||r.box):null,calibrated_confidence:null})),...state.manual.map(r=>({origin:'Manual contour',id:r.id,display_id:regionName(r),label:r.label,mask_rle:r.mask_rle||null,
+    model:r.model,prior_status:r.prior_status||null,analysis_input:r.analysis_input||null,detector_target:r.target_id||null,crop_check:r.crop_check||null,review_tier:r.review_tier||null,refinement_source:r.refinement_source||null,overlap_warning:!!r.overlap_warning,reference_standard:false,original_ai_box_xywh_normalized_1000:r.source==='AI'?(r.original_box||r.box):null,calibrated_confidence:null})),...state.manual.map(r=>({origin:'Manual contour',id:r.id,display_id:regionName(r),label:r.label,mask_rle:r.mask_rle||null,
     polygon_normalized_1000:normalizedPoints(r.points),status:r.status,derived_from:r.derived_from||null,trace_origin:r.trace_origin||'Manual outline'}))];
  return {
   schema:'ltu-mopec-gross-copilot/insight-1.0',reference_training_status:'NO_EXPERT_TRAINING_CORPUS_CONNECTED',exported_at:new Date().toISOString(),research_only:true,model_preference:state.modelMode,image_adjustments:{...state.viewAdjustment,analyzed_adjusted_image:state.useProcessedForAI},qc_disposition:state.qcDecision,classification:state.humanClassification,
