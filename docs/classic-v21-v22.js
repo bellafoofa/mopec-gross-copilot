@@ -58,7 +58,7 @@ function start(){
   // The screenshot mock had a fabricated kidney illustration. Load a real PUBLIC
   // specimen photograph through the existing /api/catalog and /api/specimen endpoints.
   // Never silently replace failed network images with invented microscopy.
-  if(!firstViewLoaded()&&!/\/(?:practice\.html)$/.test(location.pathname)){
+  if(!firstViewLoaded()&&!/\/practice(?:\.html)?$/.test(location.pathname)){
     let attempts=0;
     const timer=setInterval(async()=>{
       attempts++;
