@@ -176,6 +176,7 @@ export async function ask(request,env,fetcher=fetch,{focused=false,overview=fals
     });
   }
   const asksSop=/\b(sop|protocol|procedure|grossing|policy|guideline|checklist|workflow|specimen handling|intake|sampling)\b/i.test(question);
+  if(asksSop&&!image&&!guides.length)return json({answer:'No relevant approved procedure or research reference was retrieved. Consult the institution’s approved SOP; Insight cannot supply an unsupported procedure.',type:'no_source',sources:[],has_image:false});
   // No reference is not a reason to suppress image interpretation. Do not invent a local SOP.
   // Provide a useful differential rather than a refusal; do not certify diagnosis, treatment or stage.
   if(!modelConfig(env).configured)return json({answer:'The project owner has not configured the selected AI service. Image review and the research SOP library remain available.',type:'not_configured',sources:citations},503);
@@ -203,6 +204,7 @@ export async function ask(request,env,fetcher=fetch,{focused=false,overview=fals
     });
     const guarded=focused&&image?filterUnsupportedGrossClaims(content):{answer:content,removed_categories:[]};
     if(focused)guarded.answer=cleanReferenceMarkers(guarded.answer,citations.length);
+    if(guarded.removed_categories.length)guarded.answer+='\n\n**Reviewer warning:** Unsupported image claims were withheld; verify the remaining observations.';
     const used=focused?citations.filter((_,i)=>new RegExp('\\['+(i+1)+'\\]').test(guarded.answer)):citations;
      return json({answer:guarded.answer,type:guarded.removed_categories.length?'review_needed':'ai_research',model:data.model||model,sources:used,has_image:!!image,
        removed_unsupported_claim_categories:guarded.removed_categories,
