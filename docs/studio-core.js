@@ -93,12 +93,12 @@ async function catalog(){
 async function openSelected(){
  const selected=$('specimenSelect').value||'kidney-cysts';
  const item=state.catalog.find(x=>x.id===selected);
- if(!item){toast('Choose a public specimen or import an authorized image.');return;}
- if(hasUnsaved()&&!confirm('Opening another image will discard unsaved research annotations. Continue?'))return;
+ if(!item){toast('Choose a public specimen or import an authorized image.');return false;}
+ if(hasUnsaved()&&!confirm('Opening another image will discard unsaved research annotations. Continue?')){if(state.entry?.id&&state.catalog.some(x=>x.id===state.entry.id))$('specimenSelect').value=state.entry.id;return false;}
  try{
   setStatus('Opening sourced photograph…');
-  await loadImage('/api/specimen?id='+encodeURIComponent(item.id),{...item,kind:'catalog'});
- }catch(e){setStatus('Cannot open public image');toast(e.message);}
+  await loadImage('/api/specimen?id='+encodeURIComponent(item.id),{...item,kind:'catalog'});return true;
+ }catch(e){setStatus('Cannot open public image');toast(e.message);return false;}
 }
 function hasUnsaved(){return state.manual.length>0||state.regions.some(r=>r.status!=='Pending')||state.chatHistory.length>0||state.measurements.length>0;}
 function openFileChooser(){$('fileInput').click();}
