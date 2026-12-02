@@ -268,10 +268,10 @@ function analyze(){
  try{
   const image=encodeImage(state.modelMode==='quick'?620:740);
   if(!image)throw Error('Could not prepare image');
-  let res=await fetch(state.modelMode==='quick'?'/api/vision':'/api/focus/vision',{method:'POST',headers:{'Content-Type':'application/json'},
+  let res=await fetch(state.modelMode==='quick'?'/api/focus/vision-fast':'/api/focus/vision',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({image,source:'Gross specimen photograph; organ hint: '+(state.entry.organ||'unknown')}),
     signal:ctrl.signal});
-  if(res.status===404){res=await fetch('/api/v22/vision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image,source:'Gross specimen photograph; organ hint: '+(state.entry.organ||'unknown')}),signal:ctrl.signal});}
+  if(res.status===404){res=await fetch(state.modelMode==='quick'?'/api/vision':'/api/v22/vision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image,source:'Gross specimen photograph; organ hint: '+(state.entry.organ||'unknown')}),signal:ctrl.signal});}
   const result=await res.json().catch(()=>({}));
   if(!res.ok)throw Error(result.error||'Model unavailable; use manual outline');
   state.analysis=result;state.analysisKey=state.entry.id+'|'+state.modelMode;state.analysisLatencyMs=Math.round(performance.now()-startedAt);
@@ -443,8 +443,8 @@ async function send(question,attach){
   const payload={question,source:state.entry?'Gross research photograph · organ hint '+state.entry.organ:'No image attached',
     image:attach?encodeImage(560):'',conversation:state.chatHistory.slice(-4).map(x=>({role:x.role,content:x.content})),
     preliminary_analysis:attach&&state.analysis?{organ:state.analysis.organ_hypothesis,morphology:state.analysis.morphology}:null};
-  let response=await fetch(state.modelMode==='quick'?'/api/ask':'/api/focus/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:ctrl.signal});
-  if(response.status===404)response=await fetch('/api/v22/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:ctrl.signal});
+  let response=await fetch(state.modelMode==='quick'?'/api/focus/ask-fast':'/api/focus/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:ctrl.signal});
+  if(response.status===404)response=await fetch(state.modelMode==='quick'?'/api/ask':'/api/v22/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:ctrl.signal});
   const data=await response.json().catch(()=>({}));
   waiting.remove();
   if(!response.ok)throw Error(data.error||'Assistant request failed. Please try again.');
