@@ -387,10 +387,12 @@ function renderResults(){
   el.innerHTML='<div class="region-top"><span class="region-title">'+escapeHtml(item.label)+'</span><span class="region-status">'+escapeHtml(item.status)+'</span></div>'+
     '<p>'+(item.source==='AI'?'AI suggested region · '+escapeHtml(item.rationale||'Review the image'):
     item.source==='Manual'?'User-drawn detection box · '+escapeHtml(item.rationale||'Review coordinates'):'Human-drawn outline · independent reference not established')+'</p>'+
-    '<div class="region-actions"><button data-action="locate">Locate</button><button data-action="accept">Accept</button><button data-action="edit">'+(item.box?'Edit box':'Rename')+'</button><button data-action="reject">Reject</button></div>';
+    '<div class="region-actions"><button data-action="locate">Locate</button><button data-action="accept">Accept</button><button data-action="edit">'+(item.box?'Edit box':'Rename')+'</button><button data-action="rename">Rename</button><button data-action="reject">Reject</button></div>';
+  if(item.source==='AI'&&!analysisCurrent())el.querySelectorAll('button').forEach(btn=>btn.disabled=true);
   el.querySelector('[data-action=locate]').onclick=()=>{state.selected=item.id;if(item.box){document.querySelector('[data-tool=select]').click();}draw();renderResults();};
   el.querySelector('[data-action=accept]').onclick=()=>reviewRegion(item.id,'Accepted');
   el.querySelector('[data-action=edit]').onclick=()=>{if(item.box){state.selected=item.id;document.querySelector('[data-tool=select]').click();draw();renderResults();toast('Drag the box or its corner handles.');}else reviewRegion(item.id,'Edited');};
+  el.querySelector('[data-action=rename]').hidden=!item.box;el.querySelector('[data-action=rename]').onclick=()=>reviewRegion(item.id,'Edited');
   el.querySelector('[data-action=reject]').onclick=()=>reviewRegion(item.id,'Rejected');
   list.append(el);
  }
