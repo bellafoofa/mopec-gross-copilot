@@ -77,12 +77,36 @@ async function imageRecord(file){
   reviewed:false,organ:'Unknown',caseId:'',source:'Unverified local import',permission:'Not established',
   split:'Unassigned',groundTruth:'Not supplied',comment:''};
 }
+async function inspectReferenceMask(file){
+ if(file.type!=='image/png'||file.size>maxEach)throw Error('Masks must be PNG files under 30 MB.');
+ const image=await createImageBitmap(file),mw=image.width,mh=image.height;
+ const c=document.createElement('canvas');c.width=Math.min(320,mw);c.height=Math.min(320,mh);
+ const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(image,0,0,c.width,c.height);image.close();
+ const pixels=x.getImageData(0,0,c.width,c.height).data;let intermediate=0,foreground=0,n=c.width*c.height;
+ for(let i=0;i<pixels.length;i+=4){
+  const v=.2126*pixels[i]+.7152*pixels[i+1]+.0722*pixels[i+2];
+  if(v>10&&v<245)intermediate++;foreground+=v>=128;
+ }
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())))
+  .map(v=>v.toString(16).padStart(2,'0')).join('');
+ const clean=v=>String(v).toLowerCase().replace(/\.[^.]+$/,'').replace(/(?:[-_ ](?:mask|seg|segmentation|groundtruth|ground_truth|gt|label))$/,'');
+ const name=clean(file.name),rec=records.find(r=>clean(r.fileName)===name);
+ if(!rec)throw Error('No source matches '+file.name+'. Use image.png with image_mask.png.');
+ const match=rec.w===mw&&rec.h===mh,binary=intermediate/n<.01;
+ rec.maskReference={file_name:file.name,sha256:hash,dimensions:[mw,mh],dimensions_match:match,
+  binary_screen_pass:binary,foreground_preview_fraction:+(foreground/n).toFixed(4),
+  professional_review_verified:false,source_authorization_verified:false,training_ready:false};
+ if(!match){rec.flags.push('Reference mask size mismatch');rec.quarantine=true;}
+ if(!binary){rec.flags.push('Reference mask has intermediate gray levels');rec.quarantine=true;}
+ return rec;
+}
 function datasetOverview(){
  const flagged=records.filter(r=>r.flags.length).length,quarantined=records.filter(r=>r.quarantine).length;
  const dup=records.filter(r=>r.flags.some(x=>x.includes('duplicate'))).length;
  return '<div class="full-columns"><section class="board"><h3>Local image batch screening</h3>'+
   '<p>Inspect dimensions, brightness clipping, darkness, possible low detail, exact duplicates, file format, and manifest completeness. This screening cannot independently verify anatomy, patient de-identification, labels, or clinical suitability.</p>'+
   '<label for="datasetFiles">Choose image files (processed locally only)</label><p><input id="datasetFiles" type="file" multiple accept="image/png,image/jpeg,image/webp"></p>'+
+  '<label for="referenceFiles">Optional binary reference masks (PNG, matched by filename)</label><p><input id="referenceFiles" type="file" multiple accept="image/png"></p>'+ 
   '<div class="metric-grid"><div class="metric"><strong>'+records.length+'</strong><span>Images reviewed locally</span></div>'+
   '<div class="metric"><strong>'+flagged+'</strong><span>Screening flags</span></div>'+
   '<div class="metric"><strong>'+quarantined+'</strong><span>Quarantined pending review</span></div>'+
@@ -96,7 +120,7 @@ function datasetOverview(){
   '<li>Expert annotations with a controlled label ontology and disagreement review.</li>'+
   '<li>Case-level train/validation/test split, site/camera diversity and no leakage.</li>'+
   '<li>Prespecified metrics, uncertainty/error review and model version record.</li></ol>'+
-  '<p class="small">This tool prepares candidate manifests. It cannot certify expert ground truth or train a deployed image model.</p></section></div>'+
+  '<p class="small">This tool screens matching mask dimensions and binary coding, but cannot verify expert authorship, source authorization or clinical validity.</p></section></div>'+
   '<section class="board"><h3>Dataset inventory</h3>'+
   '<div style="overflow-x:auto"><table><thead><tr><th>Image</th><th>Dimensions</th><th>Review flags</th><th>Case group</th><th>Training use</th><th>Decision</th></tr></thead><tbody>'+
   (records.length?records.map(r=>'<tr><td><strong>'+esc(r.fileName)+'</strong><div class="small">'+(r.size/1024/1024).toFixed(1)+' MB</div></td>'+
@@ -115,6 +139,14 @@ function wireDataset(){
    try{records.push(await imageRecord(file));}catch(err){M.toast(err.message);}
   }
   const nav=window.MopecStudioNav;nav?.show('dataset');
+ });
+ $('referenceFiles')?.addEventListener('change',async e=>{
+  let matched=0;
+  for(const f of [...e.target.files].slice(0,maxFiles)){
+   try{await inspectReferenceMask(f);matched++;}catch(error){M.toast(error.message);}
+  }
+  if(matched)M.toast(matched+' masks paired. Expert review and source permissions remain unverified.');
+  window.MopecStudioNav?.show('dataset');
  });
  for(const el of document.querySelectorAll('[data-case]'))el.addEventListener('change',()=>{
   const item=records.find(r=>r.id===Number(el.dataset.case));if(item)item.caseId=el.value.replace(/[^a-z0-9_-]/gi,'').slice(0,60);
