@@ -4,7 +4,7 @@
 const $=id=>document.getElementById(id);
 const edits=[],redoes=[];
 let editImage=null;
-function snapshot(withMask=false){const fields=['drawing','measuring','measurements','manual','regions','selected','replacingId','mmPerPixel','scaleVerified'];const data={};for(const f of fields)data[f]=state[f]===undefined?null:JSON.parse(JSON.stringify(state[f]));return {data,analysisKey:state.analysisKey,mask:withMask?window.MopecInsightBridge?.snapshotMask?.():undefined,withMask};}
+function snapshot(withMask=false){const fields=['drawing','measuring','measurements','manual','regions','selected','replacingId','mmPerPixel','scaleVerified','calibrationRecord'];const data={};for(const f of fields)data[f]=state[f]===undefined?null:JSON.parse(JSON.stringify(state[f]));return {data,analysisKey:state.analysisKey,mask:withMask?window.MopecInsightBridge?.snapshotMask?.():undefined,withMask};}
 function rememberEdit(withMask=false){if(!state.image)return;if(editImage!==state.image){edits.length=redoes.length=0;editImage=state.image;}edits.push(snapshot(withMask));if(edits.length>14)edits.shift();while(edits.filter(x=>x.withMask).length>5)edits.splice(0,edits.findIndex(x=>x.withMask)+1);redoes.length=0;}
 function restoreEdit(entry){const data={...entry.data};if(entry.analysisKey!==state.analysisKey)data.regions=[...data.regions.filter(x=>x.source==='Manual'),...state.regions.filter(x=>x.source!=='Manual')];Object.assign(state,data);if(entry.withMask)window.MopecInsightBridge?.restoreMask?.(entry.mask);renderResults();draw();window.MopecInsightBridge?.refreshOverlay?.();}
 function redo(){if(!redoes.length){toast('Nothing to redo.');return;}const entry=redoes.pop();edits.push(snapshot(entry.withMask));restoreEdit(entry);toast('Edit restored.');}
@@ -37,6 +37,7 @@ function closeDialog(){$('dialog').close();}
 function hideMenu(){$('moreMenu').hidden=true;$('moreBtn').setAttribute('aria-expanded','false');}
 function setPanel(kind){
  state.activePanel=kind;
+ if(kind==='results'||kind==='chat')window.MopecInsightBridge?.highlightPanel?.(kind);
  if(kind==='tools'&&window.MopecInsightBridge?.showLastTool)window.MopecInsightBridge.showLastTool();
  $('inspector').hidden=kind!=='tools';
  $('sidePanel').hidden=!kind;
@@ -55,6 +56,7 @@ function setPanel(kind){
 function openResults(){setPanel('results');renderResults();}
 function analysisCurrent(){return !!state.analysis&&state.analysisKey===state.entry?.id+'|'+state.modelMode+'|'+JSON.stringify(state.useProcessedForAI?state.viewAdjustment:null);}
 function resetCase(){
+ state.regionContextId=null;state.grossDoc=null;state.calibrationRecord=null;state.calibrating=false;state.calibrationPoints=[];$('regionContext').hidden=true;
  state.isolateBox=false;$('isolateBox').checked=false;$('showBoxLabels').checked=state.layerOptions?.labels!==false;$('compareReference').hidden=true;state.analysisLatencyMs=null;state.analysisTiming=null;$('analysisClock').hidden=true;
  if(state.request)state.request.abort();
  if(state.chatRequest)state.chatRequest.abort();
@@ -117,7 +119,7 @@ async function openSelected(){
   await loadImage('/api/specimen?id='+encodeURIComponent(item.id),{...item,kind:'catalog'});
  }catch(e){setStatus('Cannot open public image');toast(e.message);}
 }
-function hasUnsaved(){return state.manual.length>0||state.regions.length>0||state.drawing.length>0||!!state.qcDecision||!!state.humanClassification||!!window.MopecInsightBridge?.hasMask?.()||state.chatHistory.length>0||state.measurements.length>0;}
+function hasUnsaved(){return !!state.grossDoc|| state.manual.length>0||state.regions.length>0||state.drawing.length>0||!!state.qcDecision||!!state.humanClassification||!!window.MopecInsightBridge?.hasMask?.()||state.chatHistory.length>0||state.measurements.length>0;}
 function openFileChooser(){$('fileInput').click();}
 async function importImage(file){
  if(!file)return;
@@ -184,7 +186,7 @@ function draw(){
   if(r.source==='AI'&&!analysisCurrent())continue;
   const x=geometry.x+r.box[0]/1000*geometry.width,y=geometry.y+r.box[1]/1000*geometry.height;
   const width=r.box[2]/1000*geometry.width,height=r.box[3]/1000*geometry.height;
-  ctx.save();ctx.strokeStyle=r.status==='Accepted'?'#83e5c8':'#f0cd78';ctx.lineWidth=state.selected===r.id?3:2;
+  ctx.save();ctx.strokeStyle=r.status==='Accepted'?'#83e5c8':'#f0cd78';ctx.lineWidth=state.selected===r.id?3:1.5;ctx.globalAlpha=state.selected&&state.selected!==r.id ? .62 : 1;
   ctx.setLineDash(r.status==='Accepted'?[]:[7,5]);ctx.strokeRect(x,y,width,height);ctx.setLineDash([]);
   if(state.layerOptions?.labels!==false&&x+width>0&&y+height>0&&x<w&&y<h)labels.push({r,x,y,width,height});
   if(state.selected===r.id&&state.tool==='select'){ctx.fillStyle='#fff';ctx.strokeStyle='#365e70';for(const [a,z] of [[x,y],[x+width,y],[x,y+height],[x+width,y+height]]){ctx.fillRect(a-4,z-4,8,8);ctx.strokeRect(a-4,z-4,8,8);}}ctx.restore();
@@ -192,7 +194,7 @@ function draw(){
  // Render labels after the boxes, clipped to the viewer and prioritized by selection.
  const occupied=[];ctx.save();ctx.font='600 12px "Segoe UI",sans-serif';ctx.textBaseline='middle';
  labels.sort((a,b)=>Number(b.r.id===state.selected)-Number(a.r.id===state.selected));
- for(const a of labels){const {r,x,y,width,height}=a;const idx=state.regions.filter(v=>v.status!=='Superseded').indexOf(r)+1;const prefix=(r.source==='AI'?'AI ':'Manual ')+idx+' · ';const text=fitLabel(prefix+r.label,Math.max(25,Math.min(230,w-24)),s=>ctx.measureText(s).width);const tw=ctx.measureText(text).width+16,th=24;if(tw>w-8)continue;const xx=Math.max(4,Math.min(w-tw-4,x));const options=[y-th-3,y+3,y+height+3,y+height-th-3].map(v=>Math.max(4,Math.min(h-th-4,v)));const yy=options.find(v=>!occupied.some(o=>xx<o.x+o.w&&xx+tw>o.x&&v<o.y+o.h&&v+th>o.y));if(yy===undefined)continue;occupied.push({x:xx,y:yy,w:tw,h:th});ctx.fillStyle='#17252deb';ctx.fillRect(xx,yy,tw,th);ctx.fillStyle=r.status==='Accepted'?'#83e5c8':'#f0cd78';ctx.fillRect(xx,yy,3,th);ctx.fillStyle='#fff';ctx.fillText(text,xx+9,yy+th/2);}
+ for(const a of labels){const {r,x,y,width,height}=a;const idx=state.regions.filter(v=>v.status!=='Superseded').indexOf(r)+1;const prefix=(r.source==='AI'?'AI ':'M ')+idx;const text=fitLabel(($('allLabels').checked||state.selected===r.id)?prefix+' · '+r.label:prefix,Math.max(25,Math.min(230,w-24)),s=>ctx.measureText(s).width);const tw=ctx.measureText(text).width+16,th=24;if(tw>w-8)continue;const xx=Math.max(4,Math.min(w-tw-4,x));const options=[y-th-3,y+3,y+height+3,y+height-th-3].map(v=>Math.max(4,Math.min(h-th-4,v)));const yy=options.find(v=>!occupied.some(o=>xx<o.x+o.w&&xx+tw>o.x&&v<o.y+o.h&&v+th>o.y));if(yy===undefined)continue;occupied.push({x:xx,y:yy,w:tw,h:th});ctx.fillStyle='#17252deb';ctx.fillRect(xx,yy,tw,th);ctx.fillStyle=r.status==='Accepted'?'#83e5c8':'#f0cd78';ctx.fillRect(xx,yy,3,th);ctx.fillStyle='#fff';ctx.fillText(text,xx+9,yy+th/2);}
  ctx.restore();
  const polygon=(points,color,dashed)=>{
   if(!points.length)return;ctx.save();ctx.lineWidth=2.5;ctx.strokeStyle=color;ctx.fillStyle=color+'24';ctx.setLineDash(dashed?[6,5]:[]);
@@ -207,9 +209,9 @@ function draw(){
   ctx.strokeStyle='#fff0ad';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
   ctx.fillStyle='#fff';ctx.font='13px "Segoe UI",sans-serif';ctx.fillText(labelMeasure(m),b.x+7,b.y-9);
  }
- if(state.measuring.length===1){const a=display(state.measuring[0].x,state.measuring[0].y);
+ if((state.calibrating?state.calibrationPoints:state.measuring).length===1){const p=(state.calibrating?state.calibrationPoints:state.measuring)[0];const a=display(p.x,p.y);
   ctx.strokeStyle='#fff0ad';ctx.beginPath();ctx.arc(a.x,a.y,5,0,2*Math.PI);ctx.stroke();}
- $('zoomLabel').textContent=Math.round(state.zoom*100)+'%';
+ $('zoomLabel').textContent=state.zoom===1?'Fit':Math.round(geometry.scale*100)+'%';$('zoomLabel').title='Display scale: '+Math.round(geometry.scale*100)+'% of original pixels';
 }
 function labelMeasure(m){
  const pixels=Math.hypot(m.a.x-m.b.x,m.a.y-m.b.y);
@@ -222,6 +224,7 @@ function point(e){
 }
 function setTool(tool){
  state.tool=tool;
+ if(tool!=='measure'){state.calibrating=false;state.calibrationPoints=[];}
  if($('drawPicker'))$('drawPicker').value=['polygon','brush','erase','detect','wand'].includes(tool)?tool:'';
  canvas.style.cursor=tool==='select'?'default':tool==='move'?'grab':'crosshair';
  $('calibrateBtn').hidden=tool!=='measure';
@@ -260,6 +263,7 @@ canvas.addEventListener('pointerdown',e=>{
  if(!p.within)return;
  if(state.tool==='polygon'){rememberEdit();state.drawing.push(p);setTool('polygon');}
  if(state.tool==='measure'){
+  if(state.calibrating){state.calibrationPoints.push(p);if(state.calibrationPoints.length===2){const [a,z]=state.calibrationPoints;state.calibrating=false;state.calibrationPoints=[];finishCalibration(a,z);}else setStatus('Select the second ruler mark');draw();return;}
   rememberEdit();state.measuring.push(p);
   if(state.measuring.length===2){
    state.measurements.push({a:state.measuring[0],b:state.measuring[1]});state.measuring=[];
@@ -283,11 +287,13 @@ canvas.addEventListener('dblclick',e=>{if(state.tool==='polygon'){e.preventDefau
 canvas.addEventListener('wheel',e=>{if(!state.image)return;e.preventDefault();zoomBy(e.deltaY>0?.9:1.1);},{passive:false});
 document.addEventListener('keydown',e=>{
  if($('dialog').open)return;
- if(e.key==='Escape'){if(state.activePanel){setPanel(null);return;}if(state.drawing.length){state.drawing=[];setTool('move');}}
+ if($('qrDialog').open||$('captureDialog').open)return;
+ if(e.key==='Escape'){if(state.calibrating){state.calibrating=false;state.calibrationPoints=[];draw();setStatus('Calibration cancelled');return;}if(state.activePanel){setPanel(null);return;}if(state.drawing.length){state.drawing=[];setTool('move');}}
  if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))return;
  if(e.key==='Enter'&&state.tool==='polygon'){e.preventDefault();finishOutline();}
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo();}
  if(e.key.toLowerCase()==='f'&&state.image)fit();
+ if(state.image&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!$('qrDialog').open&&!$('captureDialog').open){const k=e.key.toLowerCase();const selectors={v:'[data-tool=select]',h:'[data-tool=move]',b:'[data-ext-tool=detect]',p:'[data-tool=polygon]',m:'[data-tool=measure]'};if(selectors[k]){e.preventDefault();document.querySelector(selectors[k])?.click();}}
 });
 function encodeImage(maxDim=700){
  if(!state.image)return null;
@@ -296,6 +302,7 @@ function encodeImage(maxDim=700){
  const x=c.getContext('2d');if(state.useProcessedForAI){const v=state.viewAdjustment;x.filter=`brightness(${100+v.brightness}%) contrast(${v.contrast}%) saturate(${v.saturation}%)`;}x.drawImage(state.image,0,0,c.width,c.height);
  return c.toDataURL('image/jpeg',.73);
 }
+function encodeRegion(box){const [x,y,w,h]=box.map(v=>v/1000);const left=Math.max(0,x-w*.1),top=Math.max(0,y-h*.1),right=Math.min(1,x+w*1.1),bottom=Math.min(1,y+h*1.1);const sw=(right-left)*state.naturalWidth,sh=(bottom-top)*state.naturalHeight;const f=Math.min(1,1000/Math.max(sw,sh));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(sw*f));c.height=Math.max(1,Math.round(sh*f));c.getContext('2d').drawImage(state.image,left*state.naturalWidth,top*state.naturalHeight,sw,sh,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.83);}
 function analyze({force=false}={}){
  permissionThen(async()=>{
  const startedAt=performance.now();
@@ -307,7 +314,7 @@ function analyze({force=false}={}){
  const ctrl=new AbortController();state.request=ctrl;
  const timeout=setTimeout(()=>ctrl.abort('timeout'),55000);const clock=$('analysisClock');clock.hidden=false;clock.textContent='Preparing image';let phase='Waiting for model';const tick=setInterval(()=>{if(state.request===ctrl)clock.textContent=phase+' · '+((performance.now()-startedAt)/1000).toFixed(1)+' s';},250);
  try{
-  const image=encodeImage(state.modelMode==='detailed'?740:620);
+  const image=encodeImage(state.modelMode==='detailed'?1100:800);
   if(!image)throw Error('Could not prepare image');const encodedAt=performance.now();
   let res=await fetch(state.modelMode==='scout'?'/api/insight/vision':state.modelMode==='quick'?'/api/focus/vision-fast':'/api/focus/vision',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({image,source:'Gross specimen photograph; identify visible features independently'}),
@@ -367,6 +374,7 @@ function reviewRegion(id,decision){
  renderResults();draw();setStatus('Region '+item.label+' · '+decision+' by research user');
 }
 function renderResults(){
+ if(state.regionContextId){const target=activeContext();if(!target){state.regionContextId=null;$('regionContext').hidden=true;}else $('regionContext').textContent='Region: '+target.label+' ×';}
  const visibleCount=[...state.regions,...state.manual].filter(r=>r.status!=='Rejected'&&r.status!=='Superseded'&&(r.source!=='AI'||analysisCurrent())).length;
  $('regionCount').textContent=visibleCount||'';
  $('resultsCount').textContent=visibleCount?'('+visibleCount+')':'';
@@ -389,7 +397,7 @@ function renderResults(){
 
  }
  $('compareReference').hidden=!analysisCurrent();$('rerunAnalysis').hidden=!state.analysis;
- const list=$('regionsList'),items=[...state.regions,...state.manual].filter(r=>r.status!=='Superseded').sort((a,b)=>Number(b.status==='Pending')-Number(a.status==='Pending'));
+ const list=$('regionsList'),items=currentFindings();const active=items.filter(r=>r.status!=='Rejected'&&(r.source!=='AI'||analysisCurrent()));if(!active.some(r=>r.id===state.selected))state.selected=active[0]?.id||null;const at=active.findIndex(r=>r.id===state.selected);$('findingPosition').textContent=at>=0?(at+1)+' / '+active.length+' findings':'0 findings';$('previousFinding').disabled=at<=0;$('nextFinding').disabled=at<0||at>=active.length-1;
  if(!items.length){list.innerHTML='<p class="muted">'+(state.analysis?'No structured regions proposed. Use Outline to mark a visible structure.':'No regions yet. Draw an outline or request preliminary AI suggestions.')+'</p>';return;}
  list.innerHTML='';
  for(const item of items){
@@ -397,16 +405,20 @@ function renderResults(){
   const wide=item.box&&item.box[2]*item.box[3]>=650000;el.innerHTML='<div class="region-top"><button class="region-title text-button" data-action="select" type="button">'+escapeHtml(item.box?((item.source==='AI'?'AI ':'Manual ')+(state.regions.filter(v=>v.status!=='Superseded').indexOf(item)+1)+' · '+item.label):item.label)+'</button><span class="region-status">'+escapeHtml(item.status)+'</span></div>'+
     '<p>'+(item.source==='AI'?'AI proposal · '+escapeHtml(item.rationale||'Review the image')+(wide?' · Broad region; inspect localization.':''):
     item.source==='Manual'?'User-drawn detection box · '+escapeHtml(item.rationale||'Review coordinates'):'Human-drawn outline · independent reference not established')+'</p>'+
-    '<div class="region-actions"><button data-action="locate" hidden>Locate</button><button data-action="accept">Accept</button><button data-action="edit">'+(item.box?'Edit box':'Rename')+'</button><button data-action="rename">Rename</button><button data-action="reject">Reject</button></div>';
+    '<div class="region-actions"><button data-action="locate" hidden>Locate</button><button data-action="accept">Accept</button><button data-action="edit">'+(item.box?'Edit box':'Rename')+'</button><button data-action="rename">Rename</button><button data-action="reject">Reject</button><button data-action="ask">Ask Insight</button></div>';
   if(item.source==='AI'&&!analysisCurrent())el.querySelectorAll('button').forEach(btn=>btn.disabled=true);
   el.querySelector('[data-action=select]').onclick=()=>el.querySelector('[data-action=locate]').click();el.querySelector('[data-action=locate]').onclick=()=>{state.selected=item.id;if(item.box){document.querySelector('[data-tool=select]').click();}draw();renderResults();};
   el.querySelector('[data-action=accept]').onclick=()=>reviewRegion(item.id,'Accepted');
   el.querySelector('[data-action=edit]').onclick=()=>{if(item.box){state.selected=item.id;document.querySelector('[data-tool=select]').click();draw();renderResults();toast('Drag the box or its corner handles.');}else reviewRegion(item.id,'Edited');};
   el.querySelector('[data-action=rename]').hidden=!item.box||state.selected!==item.id;el.querySelector('[data-action=rename]').onclick=()=>reviewRegion(item.id,'Edited');
   el.querySelector('[data-action=reject]').onclick=()=>reviewRegion(item.id,'Rejected');
+  el.querySelector('[data-action=ask]').hidden=!item.box||item.status==='Rejected';el.querySelector('[data-action=ask]').onclick=()=>{state.regionContextId=item.id;state.selected=item.id;$('regionContext').hidden=false;$('regionContext').textContent='Region: '+item.label+' ×';$('includeImage').checked=true;setPanel('chat');$('chatInput').focus();};
+  el.querySelector('.region-actions').hidden=state.selected!==item.id; if(state.selected!==item.id)el.querySelector('p').hidden=true;
   list.append(el);
  }
 }
+function currentFindings(){return [...state.regions,...state.manual].filter(r=>r.status!=='Superseded').sort((a,b)=>Number(b.status==='Pending'||b.status==='Edited')-Number(a.status==='Pending'||a.status==='Edited'));}
+function stepFinding(delta){const a=currentFindings().filter(r=>r.status!=='Rejected'&&(r.source!=='AI'||analysisCurrent()));const i=a.findIndex(r=>r.id===state.selected);const n=a[i+delta];if(!n)return;state.selected=n.id;renderResults();draw();document.querySelector('.region.selected')?.scrollIntoView({block:'nearest'});}
 function appendInline(root,text){
  const parts=String(text).split(/(\*\*[^*]+\*\*)/g);
  for(const part of parts){
@@ -475,8 +487,9 @@ async function askClippy(event){
  const question=$('chatInput').value.trim();
  if(question.length<3){toast('Enter a question for Insight.');return;}
  const attach=$('includeImage').checked;
+ if(!attach)state.regionContextId=null;
  if(attach&&!state.image){toast('Open an image or turn off Include image.');return;}
- const submit=()=>send(question,attach);
+ const submit=()=>{if(attach&&state.regionContextId&&!activeContext()){state.regionContextId=null;$('regionContext').hidden=true;toast('That region is no longer current. Select a new region or send again for the whole image.');return;}send(question,attach);};
  if(attach)permissionThen(submit);else submit();
 }
 function localInsight(q,attach){
@@ -487,16 +500,18 @@ function localInsight(q,attach){
  if(/^(what (is|are) (the )?(image dimensions|image size|resolution)|how (large|big) is the image in pixels)[?.]*$/.test(v))return state.image?'Original dimensions: '+state.naturalWidth+' × '+state.naturalHeight+' pixels.':'Open an image first.';
  return null;
 }
+function activeContext(){return state.regions.find(r=>r.id===state.regionContextId&&r.status!=='Rejected'&&r.status!=='Superseded'&&(r.source!=='AI'||analysisCurrent()))||null;}
 async function send(question,attach){
  state.chatBusy=true;const startedAt=performance.now();$('sendBtn').disabled=true;$('chatInput').value='';
- addMessage('user',question);
+ addMessage('user',(attach&&activeContext()?'[Selected region: '+activeContext().label+'] ':'')+question);
  const local=localInsight(question,attach);if(local){const id='LOCAL-'+Date.now();state.chatHistory.push({role:'user',content:question},{role:'assistant',content:local,model:'Local application state',id});state.chatHistory=state.chatHistory.slice(-16);addMessage('assistant',local,[],{recordId:id,model:'Local application state',question});state.chatBusy=false;$('sendBtn').disabled=false;return;}
  const waiting=document.createElement('div');waiting.className='message assistant';waiting.textContent='Reviewing your question…';$('chatMessages').append(waiting);
  const ctrl=new AbortController(),caseImage=state.image;state.chatRequest=ctrl;$('cancelChat').hidden=false;const timer=setTimeout(()=>ctrl.abort('timeout'),58000);
  try{
-  const payload={question,source:state.entry?.kind==='catalog'?'Source label (catalog, not model verification): '+String(state.entry.organ||'Unknown')+'; '+String(state.entry.name||''):'User-provided research photograph; no verified source identification',
-    image:attach?encodeImage(560):'',conversation:state.chatHistory.slice(-4).map(x=>({role:x.role,content:x.content})),
-    preliminary_analysis:attach&&analysisCurrent()?{organ:state.analysis.organ_hypothesis,morphology:state.analysis.morphology}:null};
+  const target=attach?activeContext():null;
+  const payload={question,region_context:target?{box:target.box,label:target.label,status:target.status}:null,source:state.entry?.kind==='catalog'?'Source label (catalog, not model verification): '+String(state.entry.organ||'Unknown')+'; '+String(state.entry.name||''):'User-provided research photograph; no verified source identification',
+    image:attach?(target?encodeRegion(target.box):encodeImage(760)):'',conversation:state.chatHistory.slice(-4).map(x=>({role:x.role,content:x.content})),
+    preliminary_analysis:attach&&!target&&analysisCurrent()?{organ:state.analysis.organ_hypothesis,morphology:state.analysis.morphology}:null};
   let response=await fetch(state.modelMode==='scout'?'/api/insight/ask':state.modelMode==='quick'?'/api/focus/ask-fast':'/api/focus/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:ctrl.signal});
   if(response.status===404)throw Error('Selected assistant model route unavailable. Choose another model or continue manually.');
   const data=await response.json().catch(()=>({}));
@@ -533,7 +548,7 @@ function buildRecord(){
     license:entry.license||'Unverified',permission_attested:state.entry?.kind==='catalog'||state.localConsent,
     image_width:state.naturalWidth,image_height:state.naturalHeight,
     source_caption_is_not_model_ground_truth:true},
-  image_quality:state.qc||{status:'Not screened'},quality_screen_detail:state.insightQc||null,
+  gross_documentation_draft:state.grossDoc?{...state.grossDoc,reviewed_annotations_changed:JSON.stringify(state.grossDoc.accepted_annotations)!==JSON.stringify(reviewedObservations()),measurements_changed:JSON.stringify(state.grossDoc.measurement_snapshot)!==JSON.stringify(state.measurements.map(labelMeasure))}:null,image_quality:state.qc||{status:'Not screened'},quality_screen_detail:state.insightQc||null,
   vision_model:state.analysis?{model:state.analysis.model||'Unknown',status:state.analysis.status,latency_ms:state.analysisLatencyMs||null,timing_ms:state.analysisTiming||null,input_current:analysisCurrent(),
     morphology_unvalidated:state.analysis.morphology||null,
     no_calibrated_confidence_available:true}:null,
@@ -542,7 +557,7 @@ function buildRecord(){
     length_pixels:+Math.hypot(m.a.x-m.b.x,m.a.y-m.b.y).toFixed(3),
     length_mm_if_operator_calibrated:state.mmPerPixel?+(Math.hypot(m.a.x-m.b.x,m.a.y-m.b.y)*state.mmPerPixel).toFixed(3):null})),
   scale:{mm_per_pixel:state.mmPerPixel,operator_calibrated:state.scaleVerified,
-    calibration_is_not_machine_verified:true},
+    calibration_is_not_machine_verified:true,reference_segment:state.calibrationRecord||null},
   research_review:{status:state.reviewStatus,notes:state.reviewNotes,reviewer_credentials_verified:false},
   independent_reference_mask:state.refFile?{filename:state.refFile.name,dimensions:[state.refImage?.naturalWidth,state.refImage?.naturalHeight],
     operator_attested_reference:!!state.refImage,
@@ -556,6 +571,41 @@ function buildRecord(){
   disclaimer:'Research annotation record. No diagnostic, billing, or clinical-ground-truth status is established.'
  };
 }
+
+function reviewedObservations(){
+ return currentFindings().filter(r=>r.status==='Accepted'&&(r.source!=='AI'||analysisCurrent())).map(r=>r.label);
+}
+function defaultGrossText(){
+ const a=reviewedObservations();const m=state.measurements.map(labelMeasure);
+ return 'Reviewed image annotations: '+(a.length?a.join('; '):'None recorded')+'\nRecorded measurements: '+(m.length?m.join('; '):'None recorded')+'\nThis is a photograph-based working description; verify directly.';
+}
+function grossDialog(){
+ if(!state.image)return toast('Open a specimen first.');
+ const d=state.grossDoc||{};
+ const fields=[['part','Specimen part (demo ID)'],['procedure','Procedure'],['laterality','Laterality'],['orientation','Orientation / ink key'],['integrity','Specimen integrity'],['dimensions','Direct specimen dimensions'],['sections','Cassette / section log (operator-entered)']];
+ openDialog('Gross description · working draft','<p>Use only non-identifiable teaching data. No diagnosis, stage or sampling recommendation is generated.</p><div class="gross-fields">'+fields.map(([id,name])=>'<div class="field"><label for="gross_'+id+'">'+name+'</label><input id="gross_'+id+'" maxlength="300" placeholder="Not recorded"></div>').join('')+'</div><div class="field"><label for="grossText">Editable description</label><textarea id="grossText" rows="7" maxlength="4000"></textarea></div><p id="grossCount" class="subtext"></p><div class="action-row"><button id="refreshGross" class="button subtle">Refresh from reviewed findings</button><button id="copyGross" class="button subtle">Copy draft</button><button id="saveGross" class="button strong">Save draft</button></div>',()=>{
+  for(const [id] of fields)$('gross_'+id).value=d[id]||'';
+  $('grossText').value=d.text||defaultGrossText();
+  $('grossCount').textContent=reviewedObservations().length+' accepted annotations (not a verified count of biological structures).'+(d.text&&(JSON.stringify(d.accepted_annotations)!==JSON.stringify(reviewedObservations())||JSON.stringify(d.measurement_snapshot)!==JSON.stringify(state.measurements.map(labelMeasure)))?' Findings or measurements changed; review or refresh the draft.':'');
+  const capture=()=>{const v={status:'UNFINALIZED_OPERATOR_DRAFT',text:$('grossText').value,accepted_annotations:state.grossDoc?.accepted_annotations||reviewedObservations(),measurement_snapshot:state.grossDoc?.measurement_snapshot||state.measurements.map(labelMeasure),updated_at:new Date().toISOString()};for(const [id] of fields)v[id]=$('gross_'+id).value;return v;};
+  const save=()=>state.grossDoc=capture();
+  for(const [id] of fields)$('gross_'+id).oninput=save;$('grossText').oninput=save;
+  $('refreshGross').onclick=()=>{if(!confirm('Replace description text with the current reviewed annotations and measurements?'))return;$('grossText').value=defaultGrossText();state.grossDoc={...state.grossDoc,accepted_annotations:reviewedObservations(),measurement_snapshot:state.measurements.map(labelMeasure)};save();};
+  $('copyGross').onclick=async()=>{save();try{await navigator.clipboard.writeText(fields.map(([id,name])=>name+': '+(state.grossDoc[id]||'Not recorded')).join('\n')+'\n\n'+state.grossDoc.text+'\nWorking draft – verify before use.');toast('Draft copied.');}catch{toast('Clipboard unavailable; select and copy the draft text.');}};
+  $('saveGross').onclick=()=>{save();closeDialog();toast('Working draft saved in this session. Export JSON to retain it.');};
+ });
+}
+function saveAnnotatedImage(){
+ if(!state.image)return toast('Open a specimen first.');
+ const accepted=currentFindings().filter(r=>r.status==='Accepted'&&(r.source!=='AI'||analysisCurrent()));
+ if(!accepted.length&&!state.measurements.length)return toast('Accept an annotation or record a measurement first.');
+ const f=Math.min(1,2200/Math.max(state.naturalWidth,state.naturalHeight));const c=document.createElement('canvas');c.width=Math.round(state.naturalWidth*f);c.height=Math.round(state.naturalHeight*f);const x=c.getContext('2d');x.drawImage(state.image,0,0,c.width,c.height);const size=Math.max(12,Math.round(c.width/75));x.font='600 '+size+'px sans-serif';x.lineWidth=Math.max(2,c.width/500);x.strokeStyle='#6de0bb';
+ for(const r of accepted){if(r.box){const [a,z,w,h]=r.box;const left=a*c.width/1000,top=z*c.height/1000;x.strokeRect(left,top,w*c.width/1000,h*c.height/1000);const label=fitLabel(r.label,c.width-24,t=>x.measureText(t).width),tw=x.measureText(label).width+10,l=Math.min(left,c.width-tw),t=Math.max(0,top-size-8);x.fillStyle='#17252d';x.fillRect(l,t,tw,size+8);x.fillStyle='#fff';x.fillText(label,l+5,t+size+2);}else if(r.points?.length){x.beginPath();r.points.forEach((p,i)=>i?x.lineTo(p.x*f,p.y*f):x.moveTo(p.x*f,p.y*f));x.closePath();x.stroke();}}
+ for(const m of state.measurements){x.strokeStyle='#ffe39e';x.beginPath();x.moveTo(m.a.x*f,m.a.y*f);x.lineTo(m.b.x*f,m.b.y*f);x.stroke();const text=labelMeasure(m);x.fillStyle='#17252d';const tw=Math.min(c.width,x.measureText(text).width+8),l=Math.max(0,Math.min(c.width-tw,m.b.x*f)),t=Math.max(0,Math.min(c.height-size-6,m.b.y*f-size-6));x.fillRect(l,t,tw,size+6);x.fillStyle='#fff';x.fillText(text,l+4,t+size);}
+ x.fillStyle='#17252d';x.fillRect(0,c.height-size-8,c.width,size+8);x.fillStyle='#fff';x.fillText('Research only · operator-reviewed overlays; original preserved',5,c.height-5);
+ c.toBlob(blob=>{if(!blob)return toast('PNG export failed.');const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download='mopec-reviewed-image.png';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);},'image/png');
+}
+
 function reviewDialog(){
  if(!state.image){toast('Open a specimen first.');return;}
  const total=[...state.regions,...state.manual].filter(r=>r.status!=='Superseded').length;
@@ -576,23 +626,12 @@ function reviewDialog(){
  });
 }
 function calibrationDialog(){
- if(!state.image){toast('Open a specimen first.');return;}
- openDialog('Calibrate a measurement',
- '<p>Use a ruler or verified physical reference visible in the image. Do not infer a millimeter scale from a photographed object without a known length.</p>'+
- '<div class="field"><label for="calibrationMeasure">Choose a measured ruler segment</label><select id="calibrationMeasure">'+
- state.measurements.map((m,i)=>'<option value="'+i+'">Segment '+(i+1)+' · '+Math.round(Math.hypot(m.a.x-m.b.x,m.a.y-m.b.y))+' pixels</option>').join('')+'</select></div>'+
- '<div class="field"><label for="calibrationLength">Actual physical segment length (mm)</label><input type="number" id="calibrationLength" min=".01" step=".01" placeholder="Measured ruler length"></div>'+
- '<div class="action-row"><button class="button strong" id="applyCalibration">Apply operator calibration</button></div>',()=>{
-  $('applyCalibration').disabled=!state.measurements.length;
-  $('applyCalibration').onclick=()=>{
-   const i=Number($('calibrationMeasure').value),m=state.measurements[i],v=Number($('calibrationLength').value);
-   if(!m||!Number.isFinite(v)||v<=0)return toast('Select a segment and positive millimeter distance.');
-   const pixels=Math.hypot(m.a.x-m.b.x,m.a.y-m.b.y);
-   if(pixels<2)return toast('Segment is too short to calibrate reliably.');
-   rememberEdit();state.mmPerPixel=v/pixels;state.scaleVerified=true;closeDialog();draw();
-   toast('Manual scale set. Verify perspective and ruler position before use.');
-  };
- });
+ if(!state.image)return toast('Open a specimen first.');
+ document.querySelector('[data-tool="measure"]').click();state.calibrating=true;state.calibrationPoints=[];state.measuring=[];setPanel(null);setStatus('Calibrate: select two known ruler marks');toast('Select two known ruler marks on the same plane as the tissue.');
+}
+function finishCalibration(a,z){
+ const pixels=Math.hypot(a.x-z.x,a.y-z.y);if(pixels<10){toast('Choose ruler marks farther apart.');return;}
+ openDialog('Set physical scale','<p>Enter the known distance between the ruler marks. Confirm the ruler and tissue are in the same plane.</p><div class="field"><label for="calibrationLength">Known distance (mm)</label><input type="number" id="calibrationLength" min=".01" step="any"></div><div class="action-row"><button id="applyCalibration" class="button strong">Set scale</button></div>',()=>{$('applyCalibration').onclick=()=>{const v=Number($('calibrationLength').value);if(!Number.isFinite(v)||v<=0)return toast('Enter a positive distance in millimeters.');rememberEdit();state.mmPerPixel=v/pixels;state.scaleVerified=true;state.calibrationRecord={a,z,length_mm:v};closeDialog();draw();setStatus('Operator-calibrated scale · verify perspective');};});
 }
 function modelDialog(){
  openDialog('AI model selection',
@@ -625,9 +664,19 @@ function sourceDialog(){
 }
 function helpDialog(){
  const icons={"camera":"<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 7h4l2-3h6l2 3h4v13H3z\"/><circle cx=\"12\" cy=\"13\" r=\"4\"/></svg>","quality":"<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 3 4 6v6c0 5 5 8 8 9 3-1 8-4 8-9V6z\"/><path d=\"m8 12 3 3 5-6\"/></svg>","adjust":"<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 3v18M12 3v18M19 3v18\"/><path d=\"M2 8h6M9 16h6M16 10h6\"/></svg>","scan":"<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5\"/><circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"m15 15 3 3\"/></svg>","export":"<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 3h10l4 4v14H5zM14 3v5h5M8 12h8M8 16h8\"/></svg>","database":"<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><ellipse cx=\"12\" cy=\"5\" rx=\"8\" ry=\"3\"/><path d=\"M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0\"/></svg>","reference":"<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 5h8l1 2 1-2h8v15h-8l-1 1-1-1H3zM12 7v13M6 9h3m-3 4h3m6-4h3m-3 4h3\"/></svg>","help":"<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M9 9a3 3 0 1 1 4 3c-1 .5-1 1-1 2m0 3h.01\"/></svg>","pan":"<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M8 12V6a1.5 1.5 0 0 1 3 0v4-6a1.5 1.5 0 0 1 3 0v6-4a1.5 1.5 0 0 1 3 0v5-2a1.5 1.5 0 0 1 3 0v5c0 4-3 7-7 7h-1c-2 0-4-1-5-3l-4-5a1.7 1.7 0 0 1 2-2l3 3\"/></svg>","select":"<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m5 3 14 11-7 1-3 6z\"/></svg>","box":"<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"4\" y=\"5\" width=\"16\" height=\"14\"/><path d=\"M4 3v4M2 5h4M20 17v4m-2-2h4\"/></svg>","outline":"<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m4 7 8-4 8 6-2 11-12-2z\"/><circle cx=\"4\" cy=\"7\" r=\"1.5\"/><circle cx=\"12\" cy=\"3\" r=\"1.5\"/><circle cx=\"18\" cy=\"20\" r=\"1.5\"/></svg>","brush":"<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m9 14 9-10a2 2 0 0 1 3 3L11 16M9 14c-5 0-3 4-6 6 6 1 10-1 8-4z\"/></svg>","erase":"<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m4 13 10-10 7 7-10 10H8zM9 8l7 7M11 20h10\"/></svg>","wand":"<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m4 20 13-13 3 3L7 23M13 11l3 3M5 3v6m-3-3h6M18 2v4m-2-2h4\"/></svg>","ruler":"<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m3 16 13-13 5 5L8 21zM8 11l3 3m1-7 3 3m-11 5 3 3\"/></svg>","undo":"<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m9 4-6 6 6 6M3 10h12a5 5 0 0 1 0 10h-3\"/></svg>","redo":"<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m15 4 6 6-6 6m6-6H9a5 5 0 0 0 0 10h3\"/></svg>","layers":"<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5\"/></svg>","fit":"<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5\"/><rect x=\"8\" y=\"8\" width=\"8\" height=\"8\"/></svg>","qr":"<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"3\" width=\"7\" height=\"7\"/><rect x=\"14\" y=\"3\" width=\"7\" height=\"7\"/><rect x=\"3\" y=\"14\" width=\"7\" height=\"7\"/><path d=\"M14 14h3v3h4m-7 4v-4m4 4h3\"/></svg>","import":"<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 3v12m-5-5 5 5 5-5M4 15v6h16v-6\"/></svg>","assistant":"<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4 4h16v13H9l-5 4z\"/><path d=\"M8 8h8m-8 4h5\"/></svg>","review":"<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4 5h16v16H4zM8 3h8v4H8zM8 13l3 3 5-6\"/></svg>","label":"<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 5h11l7 7-7 7H3z\"/><circle cx=\"7\" cy=\"12\" r=\"1.5\"/></svg>","send":"<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m3 3 18 9-18 9 4-9zM7 12h14\"/></svg>","expand":"<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6M3 3l6 6m12-6-6 6M3 21l6-6m12 6-6-6\"/></svg>","menu":"<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M4 6h16M4 12h16M4 18h16\"/></svg>","close":"<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m5 5 14 14M19 5 5 19\"/></svg>","check":"<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m4 12 5 5L20 6\"/></svg>","copy":"<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"8\" y=\"8\" width=\"12\" height=\"12\"/><path d=\"M16 8V4H4v12h4\"/></svg>"};
- const groups=[["Start","Open and examine",[["import","Import","Choose an approved image or a built-in teaching specimen."],["qr","Scan","Scan a demo case QR or enter its identifier."],["scan","Analyze","Run AI review; inspect each proposed region."]]],["Image tools","Viewer controls",[["pan","Pan / fit","Drag to move. Fit resets the view; + and − zoom."],["box","Bounding box","Choose Draw → Bounding box and drag over a feature."],["select","Select","Move a box or resize a corner; rename in Findings."],["outline","Outline","Tap boundary points, then Finish."],["brush","Brush / erase","Paint or remove pixels in a manual mask."],["wand","Select by color","Tap similar pixels; color does not establish anatomy."],["ruler","Measure","Calibrate against a known ruler before using millimeters."],["adjust","Adjust","Change the preview without changing the original."],["layers","Layers","Show or hide boxes, labels, masks and measurements."],["undo","Undo / redo","Reverse recent edits; Ctrl/Command+Z and Shift+Z."]]],["AI & review","Review a proposal",[["scan","Analyze","AI boxes and names are preliminary; no validated confidence score."],["label","Findings","Select a region to locate it. Hide labels or isolate a box as needed."],["review","Review","Accept, edit or reject; edited boxes still require acceptance."],["assistant","Insight","Attach the image for visual questions; rate or report the response."]]],["Research","Reference and export",[["reference","Reference lab","Audit files, rights and expert records; compare box coordinates."],["quality","Quality","Check flagged acquisition issues and visually confirm the photograph."],["export","Export","Save annotations, decisions and feedback before leaving. No live model training."]]],["Troubleshooting","Continue working",[["camera","Camera","Allow camera access, or import an approved image."],["scan","Slow AI","Cancel a request and continue manually."],["help","Shortcuts","F fits; Enter finishes an outline; Escape cancels or closes."]]]];
- openDialog('Help center','<input id="helpSearch" type="search" aria-label="Search help" placeholder="Find a tool…"><div class="help-nav">'+groups.map(([name],i)=>'<button type="button" data-topic="'+i+'">'+escapeHtml(name)+'</button>').join('')+'</div><div id="helpArticles"></div>',()=>{
- let active=0;const render=()=>{const q=$('helpSearch').value.toLowerCase().trim();const matches=q?groups.map(([name,title,rows])=>[name,title,rows.filter(r=>r.slice(1).join(' ').toLowerCase().includes(q)||name.toLowerCase().includes(q))]).filter(g=>g[2].length):[groups[active]];document.querySelectorAll('[data-topic]').forEach((el,i)=>el.setAttribute('aria-pressed',String(i===active&&!q)));$('helpArticles').innerHTML=matches.map(([name,title,rows])=>'<section class="help-page"><h3>'+escapeHtml(title)+'</h3><div class="help-tool-list">'+rows.map(([key,label,desc])=>'<div class="help-tool">'+icons[key]+'<div><strong>'+escapeHtml(label)+'</strong><p>'+escapeHtml(desc)+'</p></div></div>').join('')+'</div></section>').join('')||'<p>No matching tool.</p>';};document.querySelectorAll('[data-topic]').forEach(el=>el.onclick=()=>{active=Number(el.dataset.topic);$('helpSearch').value='';render();});$('helpSearch').oninput=render;render();
+ const groups=[["Quick start","Examine a specimen",[["import","Open","Choose a teaching photo or import an authorized image."],["quality","Quality","Inspect the original and retain it or request a retake."],["scan","Analyze","Run preliminary image analysis."],["review","Review","Select, correct, accept or reject findings."],["assistant","Ask Insight","Select a finding, then Ask Insight for a cropped-region question."],["export","Document","Enter specimen details, record sections, and export a reviewed image or JSON draft."]]],["Tools","Use the viewer",[["select","Select · V","Click a box to move it or resize a corner."],["pan","Pan · H","Drag to move the photograph; F fits the image."],["box","Box · B","Drag over a visible feature. Select a box to edit its geometry."],["outline","Outline · P","Tap three or more boundary points and Finish."],["ruler","Measure · M","Choose Calibrate, tap two ruler marks, and enter their known distance. Then measure tissue."],["brush","Brush / erase","Paint or remove pixels in a manual mask."],["wand","Select by color","Tap similar pixels. Color selection does not establish anatomy."],["adjust","Adjust","Preview brightness, contrast or saturation. Hold Compare original to inspect unchanged pixels."],["layers","Layers","Control boxes, labels, outlines, measurements and masks."],["undo","Undo / redo","Ctrl/Command+Z; Ctrl/Command+Shift+Z."]]],["Troubleshooting","Recover and continue",[["camera","Camera / QR","Allow camera permission. Use Import or enter a permitted demo code if unavailable."],["scan","Slow or unavailable AI","Cancel the request and continue with manual tools; retry when available."],["ruler","Incorrect units","Calibrate a known ruler in the same plane; uncalibrated measurements are pixels."],["reference","Reference comparison","Use the Reference lab for independent annotations and dataset auditing."],["help","Missing findings","A model may miss abnormalities. Review the whole specimen; no validated confidence score."]]]];
+
+ openDialog('Learn Insight','<input id="helpSearch" type="search" aria-label="Search help" placeholder="Find a tool…"><div class="help-nav">'+groups.map(([name],i)=>'<button type="button" data-topic="'+i+'">'+escapeHtml(name)+'</button>').join('')+'</div><div id="helpPractice"></div><div id="helpArticles"></div>',()=>{
+ let active=0;
+ const targets={select:'[data-tool=select]',pan:'[data-tool=move]',box:'[data-ext-tool=detect]',outline:'[data-tool=polygon]',ruler:'[data-tool=measure]',adjust:'[data-view=preprocess]',layers:'#layersBtn',quality:'#qcBtn',review:'#resultsBtn',assistant:'#clippyBtn',export:'[data-view=review]'};
+ const render=()=>{const q=$('helpSearch').value.toLowerCase().trim();const matches=q?groups.map(([name,title,rows])=>[name,title,rows.filter(r=>r.slice(1).join(' ').toLowerCase().includes(q)||name.toLowerCase().includes(q))]).filter(g=>g[2].length):[groups[active]];
+ document.querySelectorAll('[data-topic]').forEach((el,i)=>el.setAttribute('aria-pressed',String(i===active&&!q)));
+ $('helpArticles').innerHTML=matches.map(([name,title,rows])=>'<section class="help-page"><h3>'+escapeHtml(title)+'</h3><div class="help-tool-list">'+rows.map(([key,label,desc])=>'<div class="help-tool">'+icons[key]+'<div><strong>'+escapeHtml(label)+'</strong><p>'+escapeHtml(desc)+'</p>'+(!q&&active===1&&targets[key]&&state.image?'<button class="text-button" type="button" data-try-tool="'+key+'">Open tool ↗</button>':'')+'</div></div>').join('')+'</div></section>').join('')||'<p>No matching tool.</p>';
+ document.querySelectorAll('[data-try-tool]').forEach(btn=>btn.onclick=()=>{const el=document.querySelector(targets[btn.dataset.tryTool]);if(!el)return;closeDialog();el.click();});
+ const practice=$('helpPractice');practice.replaceChildren();if(!q&&active===1&&state.image){const title=document.createElement('h3');title.textContent='Practice a box';const caption=document.createElement('p');caption.textContent='Drag across the photograph. This isolated exercise does not change your case.';const cn=document.createElement('canvas');const f=Math.min(1,600/Math.max(state.naturalWidth,state.naturalHeight));cn.width=Math.max(1,Math.round(state.naturalWidth*f));cn.height=Math.max(1,Math.round(state.naturalHeight*f));cn.className='help-practice-image';cn.setAttribute('aria-label','Practice specimen image. Drag to draw a practice box.');const ctx=cn.getContext('2d');let start=null,box=null;
+ const drawPractice=()=>{ctx.drawImage(state.image,0,0,cn.width,cn.height);if(box){ctx.strokeStyle='#ffe1a1';ctx.lineWidth=Math.max(2,cn.width/240);ctx.strokeRect(...box);}};const point=e=>{const r=cn.getBoundingClientRect();return [Math.max(0,Math.min(cn.width,(e.clientX-r.left)*cn.width/r.width)),Math.max(0,Math.min(cn.height,(e.clientY-r.top)*cn.height/r.height))];};cn.onpointerdown=e=>{start=point(e);cn.setPointerCapture(e.pointerId);};cn.onpointermove=e=>{if(!start)return;const p=point(e);box=[Math.min(p[0],start[0]),Math.min(p[1],start[1]),Math.abs(p[0]-start[0]),Math.abs(p[1]-start[1])];drawPractice();};cn.onpointerup=cn.onpointercancel=()=>start=null;const reset=document.createElement('button');reset.type='button';reset.className='text-button';reset.textContent='Clear practice box';reset.onclick=()=>{box=null;drawPractice();};practice.append(title,caption,cn,reset);drawPractice();}
+ };
+ document.querySelectorAll('[data-topic]').forEach(el=>el.onclick=()=>{active=Number(el.dataset.topic);$('helpSearch').value='';render();});$('helpSearch').oninput=render;render();
  });
 }
 function compareReferenceDialog(){
@@ -755,7 +804,7 @@ function trainingDialog(){
  });
 }
 function wire(){
- $('helpBtn').onclick=helpDialog;
+ $('helpBtn').onclick=helpDialog;$('previousFinding').onclick=()=>stepFinding(-1);$('nextFinding').onclick=()=>stepFinding(1);$('allLabels').onchange=draw;$('regionContext').onclick=()=>{state.regionContextId=null;$('regionContext').hidden=true;};$('includeImage').addEventListener('change',()=>{if(!$('includeImage').checked){state.regionContextId=null;$('regionContext').hidden=true;}});$('grossDraft').onclick=grossDialog;$('saveAnnotated').onclick=saveAnnotatedImage;
  $('clippyBtn').onclick=()=>setPanel(state.activePanel==='chat'?null:'chat');
  $('resultsBtn').onclick=()=>setPanel(state.activePanel==='results'?null:'results');
  $('closePanel').onclick=()=>setPanel(null);
@@ -767,7 +816,7 @@ function wire(){
   if(el.dataset.tool==='polygon'&&state.tool==='polygon'&&state.drawing.length){finishOutline();return;}
   if(!state.image){toast('Open a specimen first.');return;}setTool(el.dataset.tool);
  };
- $('qcBtn').onclick=qc;$('aiBtn').onclick=analyze;
+ $('qcBtn').onclick=qc;$('aiBtn').onclick=()=>analyze();
  $('cancelAiBtn').onclick=()=>state.request?.abort('cancel');
  $('undoBtn').onclick=undo;$('redoBtn').onclick=redo;$('fitBtn').onclick=fit;$('calibrateBtn').onclick=calibrationDialog;
  $('toolsTab').onclick=()=>setPanel('tools');$('expandPanel').onclick=()=>{$('sidePanel').classList.toggle('expanded');resize();};$('isolateBox').onchange=()=>{state.isolateBox=$('isolateBox').checked;draw();};$('showBoxLabels').onchange=()=>{state.layerOptions=state.layerOptions||{regions:true,contours:true,measurements:true,mask:true,opacity:28};state.layerOptions.labels=$('showBoxLabels').checked;draw();};$('compareReference').onclick=compareReferenceDialog;
