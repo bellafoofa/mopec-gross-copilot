@@ -2,6 +2,13 @@
    No clinical claims, no implicit ground truth, no automatic AI actions. */
 (()=>{'use strict';
 const $=id=>document.getElementById(id);
+const edits=[],redoes=[];
+let editImage=null;
+function snapshot(withMask=false){const fields=['drawing','measuring','measurements','manual','regions','selected','replacingId','mmPerPixel','scaleVerified'];const data={};for(const f of fields)data[f]=state[f]===undefined?null:JSON.parse(JSON.stringify(state[f]));return {data,mask:withMask?window.MopecInsightBridge?.snapshotMask?.():undefined,withMask};}
+function rememberEdit(withMask=false){if(!state.image)return;if(editImage!==state.image){edits.length=redoes.length=0;editImage=state.image;}edits.push(snapshot(withMask));if(edits.length>14)edits.shift();redoes.length=0;}
+function restoreEdit(entry){Object.assign(state,entry.data);if(entry.withMask)window.MopecInsightBridge?.restoreMask?.(entry.mask);renderResults();draw();window.MopecInsightBridge?.refreshOverlay?.();}
+function redo(){if(!redoes.length){toast('Nothing to redo.');return;}const entry=redoes.pop();edits.push(snapshot(entry.withMask));restoreEdit(entry);toast('Edit restored.');}
+
 const state={
   catalog:[],entry:null,image:null,imageUrl:null,naturalWidth:0,naturalHeight:0,
   zoom:1,panX:0,panY:0,tool:'move',drawing:[],measuring:[],measurements:[],
@@ -37,19 +44,22 @@ function setPanel(kind){
  $('panelKicker').textContent=kind==='chat'?'ASSISTANT · CONTEXT AWARE':'RESULTS';
  $('clippyBtn').setAttribute('aria-expanded',kind==='chat'?'true':'false');
  $('resultsBtn').setAttribute('aria-expanded',kind==='results'?'true':'false');
- if(kind==='chat'){$('chatInput').focus();scrollChat();}
+ if(kind==='chat'){scrollChat();}
+ $('findingsTab')?.setAttribute('aria-pressed',String(kind==='results'));$('assistantTab')?.setAttribute('aria-pressed',String(kind==='chat'));
  resize();
 }
 function openResults(){setPanel('results');renderResults();}
 function resetCase(){
  if(state.request)state.request.abort();
+ if(state.chatRequest)state.chatRequest.abort();
+ state.chatRequest=null;state.chatBusy=false;edits.length=redoes.length=0;editImage=null;
  if(objectURL){URL.revokeObjectURL(objectURL);objectURL=null;}
  Object.assign(state,{image:null,imageUrl:null,naturalWidth:0,naturalHeight:0,zoom:1,panX:0,panY:0,
  drawing:[],measuring:[],measurements:[],manual:[],regions:[],selected:null,qc:null,
  analysis:null,analysisKey:null,working:false,request:null,chatHistory:[],chatFeedback:[],
  refImage:null,refFile:null,maskMetrics:null,mmPerPixel:null,scaleVerified:false,
  reviewStatus:'Pending',reviewNotes:'',researchId:'TEST-'+Date.now()});
- $('aiBtn').disabled=false;$('aiBtn').textContent='Analyze image';$('cancelAiBtn').hidden=true;
+ $('sendBtn').disabled=false;$('cancelChat').hidden=true;$('aiBtn').disabled=false;$('aiBtn').textContent='Analyze image';$('cancelAiBtn').hidden=true;
  $('qcSummary').hidden=true;$('modelSummary').hidden=true;
  $('imageContext').hidden=true;$('stageTools').hidden=true;
  $('emptyState').hidden=false;
@@ -86,6 +96,7 @@ async function catalog(){
   $('specimenSelect').innerHTML=options;
   const id=new URLSearchParams(location.search).get('case');
   if(id&&state.catalog.some(x=>x.id===id))$('specimenSelect').value=id;
+  if(new URLSearchParams(location.search).get('demo')==='1'){if(!$('specimenSelect').value)$('specimenSelect').value='kidney-cysts';await openSelected();return;}
   // Case selection and loading are deliberate user actions, never an automatic diagnosis.
   setStatus('Choose a specimen to begin');
  }catch(e){$('specimenSelect').innerHTML='<option value="">Public catalog unavailable</option>';toast(e.message);}
@@ -100,7 +111,7 @@ async function openSelected(){
   await loadImage('/api/specimen?id='+encodeURIComponent(item.id),{...item,kind:'catalog'});
  }catch(e){setStatus('Cannot open public image');toast(e.message);}
 }
-function hasUnsaved(){return state.manual.length>0||state.regions.some(r=>r.status!=='Pending')||state.chatHistory.length>0||state.measurements.length>0;}
+function hasUnsaved(){return state.manual.length>0||state.regions.length>0||state.drawing.length>0||!!state.qcDecision||!!state.humanClassification||!!window.MopecInsightBridge?.hasMask?.()||state.chatHistory.length>0||state.measurements.length>0;}
 function openFileChooser(){$('fileInput').click();}
 async function importImage(file){
  if(!file)return;
@@ -153,12 +164,13 @@ function zoomBy(factor){
 }
 function draw(){
  const w=canvas.clientWidth||500,h=canvas.clientHeight||500;
- ctx.clearRect(0,0,w,h);ctx.fillStyle='#1f2a35';ctx.fillRect(0,0,w,h);
+ ctx.clearRect(0,0,w,h);ctx.fillStyle='#353b40';ctx.fillRect(0,0,w,h);
  if(!state.image)return;
  geometry=geom();
  ctx.save();if(state.previewProcessed){const v=state.viewAdjustment;ctx.filter=`brightness(${100+v.brightness}%) contrast(${v.contrast}%) saturate(${v.saturation}%)`;}ctx.drawImage(state.image,geometry.x,geometry.y,geometry.width,geometry.height);ctx.restore();
  const display=(x,y)=>({x:geometry.x+x*geometry.scale,y:geometry.y+y*geometry.scale});
  for(const r of state.regions){
+  if(state.layerOptions?.regions===false)continue;
   if(r.status==='Rejected'||r.status==='Superseded')continue;
   const x=geometry.x+r.box[0]/1000*geometry.width,y=geometry.y+r.box[1]/1000*geometry.height;
   const width=r.box[2]/1000*geometry.width,height=r.box[3]/1000*geometry.height;
@@ -171,9 +183,10 @@ function draw(){
   ctx.beginPath();points.forEach((p,i)=>{const q=display(p.x,p.y);if(i===0)ctx.moveTo(q.x,q.y);else ctx.lineTo(q.x,q.y);});
   if(!dashed&&points.length>=3){ctx.closePath();ctx.fill();}ctx.stroke();ctx.restore();
  };
- state.manual.forEach(r=>{if(r.status!=='Rejected')polygon(r.points,r.status==='Accepted'?'#85e2c3':'#73c6e7',false);});
+ if(state.layerOptions?.contours!==false)state.manual.forEach(r=>{if(r.status!=='Rejected'&&r.status!=='Superseded')polygon(r.points,r.status==='Accepted'?'#85e2c3':'#73c6e7',false);});
  polygon(state.drawing,'#f8d19b',true);
  for(const m of state.measurements){
+  if(state.layerOptions?.measurements===false)continue;
   const a=display(m.a.x,m.a.y),b=display(m.b.x,m.b.y);
   ctx.strokeStyle='#fff0ad';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
   ctx.fillStyle='#fff';ctx.font='13px "Segoe UI",sans-serif';ctx.fillText(labelMeasure(m),b.x+7,b.y-9);
@@ -203,29 +216,23 @@ function setTool(tool){
 }
 function finishOutline(){
  if(state.drawing.length<3){toast('Outline needs at least three points.');return;}
- const previous=state.replacingId?state.regions.find(x=>x.id===state.replacingId):null;
+ const previous=state.replacingId?[...state.regions,...state.manual].find(x=>x.id===state.replacingId):null;
  const name=prompt('Label this visible region (no diagnosis required):',previous?.label||'Visible region');
  if(name===null)return;
+ rememberEdit();
  state.manual.push({id:'M'+Date.now(),label:name.trim().slice(0,70)||'Visible region',points:state.drawing.map(p=>({x:p.x,y:p.y})),status:'Pending',created_at:new Date().toISOString()});
  if(previous){previous.status='Superseded';state.replacingId=null;}
  state.drawing=[];setTool('move');setStatus('Manual outline added · review before training');renderResults();openResults();
 }
-function undo(){
- if(state.drawing.length)state.drawing.pop();
- else if(state.measuring.length)state.measuring.pop();
- else if(state.measurements.length)state.measurements.pop();
- else if(state.manual.length)state.manual.pop();
- else{toast('Nothing to undo.');return;}
- setTool(state.tool);renderResults();
-}
+function undo(){if(!edits.length){toast('Nothing to undo.');return;}const entry=edits.pop();redoes.push(snapshot(entry.withMask));restoreEdit(entry);toast('Edit undone.');}
 canvas.addEventListener('pointerdown',e=>{
  if(!state.image)return;
  const p=point(e);
  if(state.tool==='move'){drag={x:e.clientX,y:e.clientY,px:state.panX,py:state.panY};canvas.setPointerCapture(e.pointerId);return;}
  if(!p.within)return;
- if(state.tool==='polygon'){state.drawing.push(p);setTool('polygon');}
+ if(state.tool==='polygon'){rememberEdit();state.drawing.push(p);setTool('polygon');}
  if(state.tool==='measure'){
-  state.measuring.push(p);
+  rememberEdit();state.measuring.push(p);
   if(state.measuring.length===2){
    state.measurements.push({a:state.measuring[0],b:state.measuring[1]});state.measuring=[];
    setStatus('Measurement recorded · '+labelMeasure(state.measurements.at(-1)));
@@ -245,7 +252,7 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Escape'){if(state.activePanel){setPanel(null);return;}if(state.drawing.length){state.drawing=[];setTool('move');}}
  if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))return;
  if(e.key==='Enter'&&state.tool==='polygon'){e.preventDefault();finishOutline();}
- if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undo();}
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo();}
  if(e.key.toLowerCase()==='f'&&state.image)fit();
 });
 function encodeImage(maxDim=700){
@@ -259,7 +266,8 @@ function analyze(){
  permissionThen(async()=>{
  const startedAt=performance.now();
  if(state.working)return;
- if(state.analysis&&state.analysisKey===state.entry.id+'|'+state.modelMode){openResults();toast('Showing the existing result for this image.');return;}
+ const inputImage=state.image,analysisKey=state.entry.id+'|'+state.modelMode+'|'+JSON.stringify(state.useProcessedForAI?state.viewAdjustment:null);
+ if(state.analysis&&state.analysisKey===analysisKey){openResults();toast('Showing the existing result for this image.');return;}
  state.working=true;$('aiBtn').disabled=true;$('aiBtn').textContent='Analyzing…';$('cancelAiBtn').hidden=false;
  setStatus('Research AI is analyzing the image…');
  const ctrl=new AbortController();state.request=ctrl;
@@ -273,18 +281,19 @@ function analyze(){
   if(res.status===404){res=await fetch(state.modelMode==='quick'?'/api/vision':'/api/v22/vision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image,source:'Gross specimen photograph; organ hint: '+(state.entry.organ||'unknown')}),signal:ctrl.signal});}
   const result=await res.json().catch(()=>({}));
   if(!res.ok)throw Error(result.error||'Model unavailable; use manual outline');
-  state.analysis=result;state.analysisKey=state.entry.id+'|'+state.modelMode;state.analysisLatencyMs=Math.round(performance.now()-startedAt);
-  state.regions=(result.candidates||[]).filter(x=>Array.isArray(x.box)&&x.box.length===4&&x.box.every(Number.isFinite))
-  .map((x,i)=>({id:'AI-'+i,label:String(x.label||'Candidate region'),rationale:String(x.rationale||''),
-    box:x.box.map(Number),status:'Pending',source:'AI',model:result.model||'Unknown'}));
+  if(state.image!==inputImage||ctrl.signal.aborted)return;
+  state.analysis=result;state.analysisKey=analysisKey;state.analysisLatencyMs=Math.round(performance.now()-startedAt);
+  state.regions=[...state.regions.filter(r=>r.source==='Manual'||(r.source==='AI'&&r.status!=='Pending')).map(r=>r.source==='AI'?{...r,status:'Superseded',prior_status:r.status}:r),...(result.candidates||[]).filter(x=>Array.isArray(x.box)&&x.box.length===4&&x.box.every(Number.isFinite))
+  .map((x,i)=>({id:'AI-'+Date.now()+'-'+i,label:String(x.label||'Candidate region'),rationale:String(x.rationale||''),
+    box:x.box.map(Number),status:'Pending',source:'AI',model:result.model||'Unknown',analysis_input:analysisKey}))];
   setStatus('AI returned '+state.regions.length+' proposed regions in '+(state.analysisLatencyMs/1000).toFixed(1)+'s · unvalidated');
   renderResults();openResults();draw();
  }catch(e){if(ctrl.signal.aborted){setStatus('AI analysis cancelled or timed out · image and annotations remain available');toast('AI unavailable. Continue with local QC or manual outline.');}
   else{setStatus('AI unavailable · manual tools remain available');toast(e.message);}}
- finally{clearTimeout(timeout);state.working=false;state.request=null;$('aiBtn').disabled=false;$('aiBtn').innerHTML='<span class="ai-dot"></span> Analyze image';$('cancelAiBtn').hidden=true;}
+ finally{clearTimeout(timeout);if(state.request!==ctrl)return;state.working=false;state.request=null;$('aiBtn').disabled=false;$('aiBtn').innerHTML='<span class="ai-dot"></span> Analyze image';$('cancelAiBtn').hidden=true;}
  });
 }
-function qc(){
+function qc({show=true}={}){
  if(!state.image){toast('Open an image first.');return;}
  const c=document.createElement('canvas'),max=384,scale=Math.min(1,max/Math.max(state.naturalWidth,state.naturalHeight));
  c.width=Math.max(1,Math.round(state.naturalWidth*scale));c.height=Math.max(1,Math.round(state.naturalHeight*scale));
@@ -308,7 +317,7 @@ function qc(){
   bright_fraction:+bright.toFixed(1),dark_fraction:+dark.toFixed(1),laplacian_variance:+sharp.toFixed(1),
   flags,thresholds_validated:false,reviewer_assessment:'Not assessed',time:new Date().toISOString()};
  setStatus('Image QC screen completed · '+flags.length+' prompt(s) to review');
- renderResults();openResults();
+ renderResults();if(show)openResults();
 }
 function reviewRegion(id,decision){
  const item=state.regions.find(r=>r.id===id)||state.manual.find(r=>r.id===id);
@@ -317,7 +326,7 @@ function reviewRegion(id,decision){
   toast('Trace the corrected boundary on the image. Finish with Enter.');return;
  }
  if(!item)return;
- if(decision==='Edited'){const label=prompt('Correct the region label:',item.label);if(label===null)return;item.label=label.trim().slice(0,70)||item.label;}
+ if(decision==='Edited'){const label=prompt('Correct the region label:',item.label);if(label===null)return;rememberEdit();item.label=label.trim().slice(0,70)||item.label;}else rememberEdit();
  item.status=decision;
  renderResults();draw();setStatus('Region '+item.label+' · '+decision+' by research user');
 }
@@ -415,15 +424,14 @@ function addMessage(role,text,sources=[],metadata=null){
    node.append(refs);
   }
   if(metadata?.recordId){
-   const a=document.createElement('div');a.className='region-actions';a.style.marginTop='10px';
-   for(const [type,labelText] of [['useful','Useful'],['needs_review','Needs correction']]){
-    const btn=document.createElement('button');btn.textContent=labelText;
-    btn.onclick=()=>{state.chatFeedback.push({record_id:metadata.recordId,rating:type,at:new Date().toISOString(),
-      reviewer_role:'Unverified research participant'});btn.textContent='Recorded ✓';btn.disabled=true;
-      toast('Feedback saved in research export. It does not retrain the model automatically.');};
-    a.append(btn);
+   const row=document.createElement('div');row.className='feedback-row';
+   const controls=[];
+   const save=(rating,reason='')=>{const record={record_id:metadata.recordId,rating,reason,at:new Date().toISOString(),model:metadata.model,source_image_id:state.entry?.id||null,reviewer_role:'Unverified research participant',expert_verified:false};state.chatFeedback=state.chatFeedback.filter(x=>x.record_id!==record.record_id);state.chatFeedback.push(record);controls.forEach(([key,btn])=>btn.setAttribute('aria-pressed',String(key===rating)));toast('Feedback recorded for this session. Export the case to retain it.');};
+   for(const [key,title,icon] of [['useful','Helpful','M7 10V20H3V10H7 M7 10L12 3C15 3 15 6 14 9H19Q21 9 20 12L18 19H7'],['needs_review','Not helpful','M7 14V4H3V14H7 M7 14L12 21C15 21 15 18 14 15H19Q21 15 20 12L18 5H7'],['reported','Report an issue','M5 21V3 M5 4H19L16 9L19 14H5']]){
+    const btn=document.createElement('button');btn.type='button';btn.title=title;btn.setAttribute('aria-label',title);btn.setAttribute('aria-pressed','false');btn.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="'+icon+'"/></svg><span>'+title+'</span>';
+    controls.push([key,btn]);btn.onclick=()=>{if(key!=='reported'){save(key);return;}openDialog('Report an assistant response','<p>Choose the problem. Reports are research feedback, not verified medical corrections.</p><div class="field"><label for="reportReason">Reason</label><select id="reportReason"><option>Incorrect information</option><option>Incorrect image interpretation</option><option>Unsupported citation</option><option>Missing information</option><option>Unclear or irrelevant</option><option>Privacy or safety concern</option></select></div><div class="action-row"><button type="button" id="saveReport" class="button strong">Record report</button></div>',()=>{$('saveReport').onclick=()=>{save(key,$('reportReason').value);closeDialog();};});};row.append(btn);
    }
-   node.append(a);
+   node.append(row);
   }
  }
  $('chatMessages').append(node);scrollChat();
@@ -432,7 +440,7 @@ async function askClippy(event){
  if(event)event.preventDefault();
  if(state.chatBusy)return;
  const question=$('chatInput').value.trim();
- if(question.length<3){toast('Enter a specific question for Clippy.');return;}
+ if(question.length<3){toast('Enter a question for Insight.');return;}
  const attach=$('includeImage').checked;
  if(attach&&!state.image){toast('Open an image or turn off Include image.');return;}
  const submit=()=>send(question,attach);
@@ -441,8 +449,8 @@ async function askClippy(event){
 async function send(question,attach){
  state.chatBusy=true;const startedAt=performance.now();$('sendBtn').disabled=true;$('chatInput').value='';
  addMessage('user',question);
- const waiting=document.createElement('div');waiting.className='message assistant';waiting.textContent='Clippy is reviewing the request…';$('chatMessages').append(waiting);scrollChat();
- const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),58000);
+ const waiting=document.createElement('div');waiting.className='message assistant';waiting.textContent='Reviewing your question…';$('chatMessages').append(waiting);scrollChat();
+ const ctrl=new AbortController(),caseImage=state.image;state.chatRequest=ctrl;$('cancelChat').hidden=false;const timer=setTimeout(()=>ctrl.abort('timeout'),58000);
  try{
   const payload={question,source:state.entry?'Gross research photograph · organ hint '+state.entry.organ:'No image attached',
     image:attach?encodeImage(560):'',conversation:state.chatHistory.slice(-4).map(x=>({role:x.role,content:x.content})),
@@ -451,15 +459,16 @@ async function send(question,attach){
   if(response.status===404)response=await fetch(state.modelMode==='quick'?'/api/ask':'/api/v22/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:ctrl.signal});
   const data=await response.json().catch(()=>({}));
   waiting.remove();
+  if(state.chatRequest!==ctrl||state.image!==caseImage||ctrl.signal.aborted)return;
   if(!response.ok)throw Error(data.error||'Assistant request failed. Please try again.');
   const answer=String(data.answer||'No answer was returned.').slice(0,5000).replace(/\[DRAFT\s+(\d+)\]/gi,'[Research reference $1 — not institution-approved]').replace(/\bstudent draft\b/gi,'student reference (not institution-approved)');
   const id='CHAT-'+Date.now();state.lastAssistantLatencyMs=Math.round(performance.now()-startedAt);
   state.chatHistory.push({role:'user',content:question},{role:'assistant',content:answer,model:data.model||null,latency_ms:state.lastAssistantLatencyMs,source_count:data.sources?.length||0,id});
   state.chatHistory=state.chatHistory.slice(-16);
-  addMessage('assistant',answer,(data.sources||[]).map(src=>({...src,scope:String(src.scope||'').replace(/draft/gi,'unapproved reference')})),{recordId:id});
+  addMessage('assistant',answer,(data.sources||[]).map(src=>({...src,scope:String(src.scope||'').replace(/draft/gi,'unapproved reference')})),{recordId:id,model:data.model||null,question});
   $('chatModel').textContent=(data.model||'Research AI').replace(/^@cf\//,'');
- }catch(e){waiting.remove();addMessage('assistant','I could not provide a verified response. '+(ctrl.signal.aborted?'The service timed out.':'The AI service is unavailable.')+' Refer to approved local guidance before any clinical action.');toast(String(e.message||e));}
- finally{clearTimeout(timer);state.chatBusy=false;$('sendBtn').disabled=false;$('chatInput').focus();}
+ }catch(e){waiting.remove();if(state.chatRequest!==ctrl)return;addMessage('assistant',ctrl.signal.aborted?'Request cancelled or timed out. You can retry.':'The assistant is unavailable. Manual tools and references remain available.');toast(String(e.message||e));}
+ finally{clearTimeout(timer);if(state.chatRequest===ctrl){state.chatRequest=null;state.chatBusy=false;$('sendBtn').disabled=false;$('cancelChat').hidden=true;}}
 }
 
 
@@ -538,7 +547,7 @@ function calibrationDialog(){
    if(!m||!Number.isFinite(v)||v<=0)return toast('Select a segment and positive millimeter distance.');
    const pixels=Math.hypot(m.a.x-m.b.x,m.a.y-m.b.y);
    if(pixels<2)return toast('Segment is too short to calibrate reliably.');
-   state.mmPerPixel=v/pixels;state.scaleVerified=true;closeDialog();draw();
+   rememberEdit();state.mmPerPixel=v/pixels;state.scaleVerified=true;closeDialog();draw();
    toast('Manual scale set. Verify perspective and ruler position before use.');
   };
  });
@@ -573,15 +582,25 @@ function sourceDialog(){
  '<p>Cloud AI transmission is initiated only when you select Analyze image or Clippy with Include image. This student interface is not a hospital data system.</p>');
 }
 function helpDialog(){
- openDialog('Help',
- '<p><strong>Open an image:</strong> Select a public specimen or import a permitted image. Source labels are metadata, not validated model predictions.</p>'+
- '<p><strong>Check quality:</strong> A local brightness, clipping, resolution and edge-detail screen. It cannot verify orientation, identity or clinical adequacy.</p>'+
- '<p><strong>Outline:</strong> Click or tap tissue-boundary points, then press Finish outline or Enter. The outline stays pending until reviewed.</p>'+
- '<p><strong>Measure:</strong> Select two points. The distance remains in pixels until calibrated against a known physical scale.</p>'+
- '<p><strong>Analyze image:</strong> Cloud model returns preliminary, human-reviewable boxes. No calibrated probability or diagnostic confirmation.</p>'+
- '<p><strong>Clippy:</strong> Ask an image question or a research reference question. For faster text-only questions, leave Include image unchecked.</p>'+
- '<h3>Keyboard shortcuts</h3><div class="help-keys"><kbd>Enter</kbd><span>Finish outline</span><kbd>Esc</kbd><span>Cancel outline / close panel</span><kbd>F</kbd><span>Fit image</span><kbd>Ctrl/⌘ + Z</kbd><span>Undo last mark</span></div>'+
- '<div class="note">Research prototype · no PHI · no automated diagnosis, stage, coding, or billing decisions.</div>');
+ const topics=[
+ ['Start here','Choose a public specimen or use Open kidney example. Local image import and camera are for permitted research images. The source title is metadata, not a model prediction.'],
+ ['Capture and QR','Camera opens the device camera after permission; confirm that the scene is permitted and capture. Scan accepts the sample case identifier using a camera or keyboard. A classroom website QR opens the app in the phone browser; it does not connect to a hospital record.'],
+ ['Pan, zoom and fit','Pan by dragging. Use + and − or the mouse wheel to zoom; Fit restores the overview. On a phone use the on-screen zoom controls.'],
+ ['Outline','Tap or click boundary points. Finish with at least three points; label the contour and review it in Findings. Cancel discards the unfinished outline.'],
+ ['Brush and eraser','Paint a candidate mask by dragging. Adjust brush radius in the AI analysis panel; erase removes pixels from the same mask. Use Layers to change opacity or visibility. This is manual segmentation, not a trained prediction.'],
+ ['Bounding box','Drag from one corner to the opposite corner to mark a region. Set the region label in AI analysis. A box localizes a feature but does not define its exact tissue boundary.'],
+ ['Select by color','Tap a region to grow a mask of similar pixels. Adjust color tolerance and refine with brush or eraser. Color similarity does not prove anatomical identity.'],
+ ['Measure and calibrate','Mark two points on a verified ruler first. Choose Calibrate, select that segment and enter the real distance in millimeters. Subsequent distances use the scale. Without calibration, results remain pixels. Perspective and ruler placement matter.'],
+ ['Image quality','A local screen checks focus proxies, clipping, resolution and lighting. Inspect possible glare and confirm framing, scale and orientation yourself. Choose accept, recapture or exclude with an explanation where needed. No flag does not prove suitability.'],
+ ['Image adjustments','Brightness, contrast and color change only the preview. Hold Compare original or reset to restore it. Adjusted AI input is optional and explicit; it cannot recover missing detail.'],
+ ['AI analysis and findings','Analyze image sends a permitted resized image to the selected research model. Candidate boxes and descriptions require human review. Accept, edit or reject individual findings; use redraw to correct a boundary. No diagnostic confidence is calibrated.'],
+ ['Insight Assistant','Ask a concise question. Include image only for a visual question. References are research material, not approved institutional SOPs. Helpful, Not helpful and Report record session feedback for export; they do not retrain the model.'],
+ ['Dataset quality','Import a JSON array of records with anonymous case_id, image path, source_url, license, width, height, sha256 and split (train/validation/test). Audit checks provided metadata, not actual files. Download the report and correct issues in the source manifest.'],
+ ['Reference annotations','Obtain independently reviewed masks with identical image dimensions. Compare an accepted outline with a reference mask using Dice and IoU; export candidate annotations and provenance. This prototype does not fit models or certify expert labels.'],
+ ['Review and export','Inspect pending findings and quality decisions. Export JSON records and candidate masks where appropriate. Work and feedback are session-based; export before changing images or closing the browser.'],
+ ['Shortcuts and troubleshooting','Enter finishes an outline; Escape closes panels or cancels drawing; F fits; Ctrl/Command+Z undoes; Ctrl/Command+Shift+Z redoes. If camera permission or the model fails, import a permitted photo or continue manually. No patient data.']
+ ];
+ openDialog('Help center','<p class="help-lede">Field guide · choose a topic or search for a tool.</p><label for="helpSearch">Find a feature</label><input id="helpSearch" type="search" placeholder="Try calibration, mask, QR or feedback"><div id="helpArticles">'+topics.map(([title,body])=>'<details class="help-article"><summary>'+escapeHtml(title)+'</summary><p>'+escapeHtml(body)+'</p></details>').join('')+'</div>',()=>{$('helpSearch').oninput=()=>{const q=$('helpSearch').value.toLowerCase().trim();for(const d of $('helpArticles').children){d.hidden=!!q&&!d.textContent.toLowerCase().includes(q);if(q&&!d.hidden)d.open=true;}};});
 }
 function drawReferenceMask(record,reference){
  const src=state.image;
@@ -686,7 +705,7 @@ function trainingDialog(){
     messages:state.chatHistory.slice(-16),ratings:state.chatFeedback,
     labels_not_independently_verified:true,training_performed:false,
     instruction:'Expert review and licensed source citations are required before training.'});
-   toast('Clippy feedback dataset exported. No automatic model training occurred.');
+   toast('Insight feedback dataset exported. No automatic model training occurred.');
   };
   $('exportMask').onclick=exportManualMask;
   $('exportData').onclick=()=>{
@@ -714,7 +733,9 @@ function wire(){
  };
  $('qcBtn').onclick=qc;$('aiBtn').onclick=analyze;
  $('cancelAiBtn').onclick=()=>state.request?.abort('cancel');
- $('undoBtn').onclick=undo;$('fitBtn').onclick=fit;
+ $('undoBtn').onclick=undo;$('redoBtn').onclick=redo;$('fitBtn').onclick=fit;$('calibrateBtn').onclick=calibrationDialog;
+ $('findingsTab').onclick=()=>setPanel('results');$('assistantTab').onclick=()=>setPanel('chat');$('cancelChat').onclick=()=>state.chatRequest?.abort('cancel');
+ $('layersBtn').onclick=()=>{state.layerOptions=state.layerOptions||{regions:true,contours:true,measurements:true,mask:true,opacity:28};const opts=state.layerOptions;openDialog('Image layers','<p>Show only the overlays you need. The original photograph is unchanged.</p>'+[['regions','Candidate boxes'],['contours','Manual outlines'],['measurements','Measurements'],['mask','Painted mask']].map(([k,n])=>'<label class="checkline"><input type="checkbox" data-layer="'+k+'" '+(opts[k]!==false?'checked':'')+'>'+n+'</label>').join('')+'<div class="field"><label for="maskOpacity">Mask opacity</label><input id="maskOpacity" type="range" min="0" max="80" value="'+opts.opacity+'"></div>',()=>{for(const el of document.querySelectorAll('[data-layer]'))el.onchange=()=>{opts[el.dataset.layer]=el.checked;draw();window.MopecInsightBridge?.refreshOverlay?.();};$('maskOpacity').oninput=()=>{opts.opacity=Number($('maskOpacity').value);window.MopecInsightBridge?.refreshOverlay?.();};});};
  $('zoomIn').onclick=()=>zoomBy(1.2);$('zoomOut').onclick=()=>zoomBy(1/1.2);
  $('reviewBtn').onclick=reviewDialog;
  $('chatForm').onsubmit=askClippy;
@@ -743,6 +764,6 @@ function init(){
  menu.insertBefore(b,menu.querySelector('[data-menu="export"]'));
  b.onclick=()=>{hideMenu();calibrationDialog();};
 }
-window.MopecInsightBridge={state,setTool,draw,resize,fit,geom,point,encodeImage,renderResults,buildRecord,downloadJson,loadImage,resetCase,openResults,reviewDialog,trainingDialog,helpDialog,openDialog,closeDialog,toast,setStatus,qc,finishOutline,undo,send,askClippy};
+window.MopecInsightBridge={state,setTool,draw,resize,fit,geom,point,encodeImage,renderResults,buildRecord,downloadJson,loadImage,resetCase,openResults,reviewDialog,trainingDialog,helpDialog,openDialog,closeDialog,toast,setStatus,qc,finishOutline,undo,redo,rememberEdit,send,askClippy,setPanel};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
