@@ -50,7 +50,7 @@ Expected defect/recapture checklist:
 Non-destructive brightness, contrast and saturation adjustments can help visual review. Keep originals immutable; record transformation parameters. Explicitly opt into sending the adjusted image to a model; do not alter measured dimensions or hide that image processing occurred. A cropped/resized preview may improve speed but is *not* a high-resolution specimen review substitute.
 
 ## 3. Actual software scope as built
-- **Capture & review**: sample public catalog, local permitted image import and camera capture with consent. QR scanner supports native browser decoding where available; USB keyboard/manual scanner is a fallback. Only DEMO ids in the public catalog resolve; an authentic LIS/EPIC linkage would need authenticated access, accession checksum/rules and cross-checking.
+- **Capture & review**: sample public catalog, local permitted image import and camera capture with consent. QR scanner supports native browser decoding where available, plus a locally bundled Apache-2.0 jsQR 1.4.0 camera fallback for iPad Safari; USB keyboard/manual scanner remains available. A sample DEMO QR was successfully decoded with the vendored library in a browser test. Only DEMO ids in the public catalog resolve; an authentic LIS/EPIC linkage would need authenticated access, accession checksum/rules and cross-checking.
 - **Image QC**: meaningful technical screening, highlight candidate near-white foreground regions, explanation and documented human QC disposition.
 - **Preprocessing**: live brightness/contrast/saturation controls, compare original, opt-in adjusted image for model; source unchanged.
 - **AI Analysis**: preliminary model-generated region boxes, visual description, human accept/reject/redraw review.
@@ -77,7 +77,7 @@ The 2026 surgical pathology gross-image ROI study (1,023 eligible ovarian gross 
 Start with **gross kidney specimen foreground segmentation**, because a small set of permitted public photographs can be independently annotated and the task is objectively visible. Expand to specified gross landmarks only after success. Renal sinus fat, tumor border, necrosis and invasion are higher-risk tasks; tissue colors alone cannot establish them accurately. Diagnosis and staging require additional pathology records and qualified assessment.
 
 ## 5. Model shortlist, free-tier reality and evaluation
-- **Llama 4 Scout**: Cloudflare-hosted multimodal, published vision capability, potentially useful alternative to Mistral; test with our same public image and schema.
+- **Llama 4 Scout**: Cloudflare-hosted multimodal default for this Insight release. In a live public CDC kidney case, it returned 3 structured candidate regions in 9.6 seconds, with a subsequent image-aware answer in approximately 9 seconds. These are single-run functional observations, not accuracy or sustained-latency benchmarks.
 - **Qwen 3.8 27B**: multimodal Cloudflare availability but some prior ~55 second timeouts in this exact application. High token count or output format may affect speed.
 - **Mistral Small 3.1**: returned structured preliminary boxes in ~9 seconds on a public kidney test in one browser run, but can overstate gross findings. User preference and quality count.
 - **Groq**: a high-speed inference *provider*, not an AI model. A desirable option if the team secures an API key and selects a vision-capable model with permitted data handling and stable quotas. Current interface requires owner-side configuration; visitors should never enter keys.
@@ -120,5 +120,26 @@ The long-term service should include role-based auth, audit trail, signed data-u
 - Ed Uthman Flickr collection: https://www.flickr.com/photos/euthman/sets/72057594114099781
 - Wikimedia gross pathology: https://commons.wikimedia.org/wiki/Category:Gross_pathology
 - Cloudflare multimodal model catalog: https://developers.cloudflare.com/workers-ai/models/
+
+
+### Verified live software checks in this release
+Browser checks used the published https://mopec-gross-copilot.isabellachandler169.workers.dev/insight.html site and sourced public CDC photographs; the test log is not a formal clinical validation file.
+
+- **UI:** desktop CaptureDX-style sidebar, persistent assistant, QC panel; 360, 390, 768, 1024 and 1440 pixel simulations showed no horizontal overflow.
+- **Image intake:** public kidney catalog and scanner-keyboard \`DEMO:kidney-rcc\` entry resolved to the correct case; unsaved annotations triggered confirmation. A synthetic sample QR visually rendered, and a locally bundled jsQR implementation decoded it as \`DEMO:kidney-cysts\`. Physical iPad camera testing is still pending.
+- **QC:** 1280 × 868 CDC kidney image underwent non-diagnostic screening; the revised background-aware analyzer flagged two candidate bright-tissue tiles. Their actual glare status has **not** been reviewed by a PA. This is not an accuracy result.
+- **Annotation:** explicit Finish polygon created a manual contour; paint mask contained nontransparent pixels; drag-to-detect added a separate human box; human organ/appearance labels were stored independently; acceptance/export paths previously produced downloadable research JSON and candidate masks.
+- **Computer vision:** Scout generated 3 structured image-region proposals in 9.6 s on a public kidney photograph. Mistral previously generated four unvalidated proposals in ~8–10 s. The numbers of proposals do not measure correctness or sensitivity.
+- **Assistant:** Scout answered an image question in roughly 9 s, but some wording about cyst contents was not independently supported. A server-side unsupported-claims filter and test now withhold fluid-contents and vague malignancy assertions when detected. **This filtering is not a general guarantee against hallucination.**
+- **QR:** local vendor license and source provenance are recorded under \`docs/vendor/jsQR-LICENSE.txt\`, with no external CDN runtime requirement.
+
+### Next validation gates before Mopec evaluation
+1. Obtain Roseann/PA approval for the first gross-photo target and test label taxonomy.
+2. Verify per-image licensing, approved data processing, and independent expert labels.
+3. Run blinded comparison of manual vs AI-assisted annotation with corrections, true masks, and time-on-task.
+4. Review image-QC false positive/negative cases on representative equipment.
+5. Compare all configured multimodal providers on the same locked cases, recording a distribution of latencies and hallucination counts rather than isolated requests.
+6. Test physically on iPad, Apple Safari camera, Windows laptops, stylus and scanner hardware.
+7. Confirm Mopec's existing systems and integration APIs so the student team does not duplicate vendor-built production features.
 
 **Independent clinical validation, permissions and production security remain required.**
