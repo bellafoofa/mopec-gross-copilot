@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f6f7f8"><title>Mopec | Capture & Analysis</title>
+<meta name="description" content="Mopec-style gross specimen imaging and annotation workstation with image QC, review, and training-data preparation.">
+<link rel="stylesheet" href="/studio.css?v=23.0">
+<script defer src="/studio-core.js?v=23.0"></script>
+<script defer src="/studio-extensions.js?v=23.0"></script>
+</head>
+<body>
+<div id="app" class="app studio-app">
+<header class="topbar">
+  <button id="navToggle" type="button" class="icon-button mobile-nav" aria-label="Toggle navigation">☰</button>
+  <div class="brand"><span class="brand-mark">◢</span><strong>Mopec</strong><span class="brand-sep"></span><span class="brand-sub">Capture & Analysis</span></div>
+  <div class="topbar-spacer"></div>
+  <div class="top-identity"><span class="header-status-dot"></span><span id="modelHealth">Research workspace</span></div>
+  <button id="scanTop" class="button subtle top-scan" type="button"><span aria-hidden="true">▦</span> Scan case QR</button>
+  <button id="helpBtn" type="button" class="icon-button" title="Help" aria-label="Help">?</button>
+  <button id="clippyBtn" type="button" class="button clippy-button" aria-controls="sidePanel" aria-expanded="true">◈ <span>Mopec Insight</span></button>
+</header>
+<div class="studio-frame">
+<nav id="studioNav" class="studio-nav" aria-label="Primary workspace">
+  <div class="nav-caption">WORKSPACE</div>
+  <button class="nav-item selected" type="button" data-screen="capture"><span class="nav-icon">▣</span>Capture</button>
+  <button class="nav-item" type="button" data-screen="quality"><span class="nav-icon">◇</span>Image Quality</button>
+  <button class="nav-item" type="button" data-screen="preprocess"><span class="nav-icon">◪</span>Preprocessing</button>
+  <button class="nav-item" type="button" data-screen="analysis"><span class="nav-icon">◎</span>AI Analysis</button>
+  <button class="nav-item" type="button" data-screen="annotations"><span class="nav-icon">✎</span>Annotations</button>
+  <button class="nav-item" type="button" data-screen="review"><span class="nav-icon">✓</span>Review & Export</button>
+  <div class="nav-caption nav-divider">DATA & REFERENCE</div>
+  <button class="nav-item" type="button" data-screen="dataset"><span class="nav-icon">▤</span>Dataset Quality</button>
+  <button class="nav-item" type="button" data-screen="sources"><span class="nav-icon">⌕</span>Image Sources</button>
+  <button class="nav-item" type="button" data-screen="models"><span class="nav-icon">⚙</span>Models & Training</button>
+  <button class="nav-item" type="button" data-screen="assistant"><span class="nav-icon">◈</span>Insight Assistant</button>
+  <div class="nav-spacer"></div>
+  <div class="nav-footer"><div>LTU · Mopec collaboration</div><small>Research demonstration · public/authorized images only</small></div>
+</nav>
+<div class="studio-main">
+  <div class="casebar">
+    <div class="case-header"><div class="case-eyebrow" id="workMode">CAPTURE / SPECIMEN WORKSTATION</div><h1 id="caseName">Choose a specimen image</h1><div id="caseSource" class="case-source">No image loaded. Select a public photograph or a permitted research file.</div></div>
+    <div class="case-tools">
+      <label for="specimenSelect" class="sr-only">Choose specimen image</label>
+      <select id="specimenSelect" class="control-select" aria-label="Choose specimen"><option value="">Loading images…</option></select>
+      <button id="openBtn" type="button" class="button subtle">Open image</button><input type="file" accept="image/png,image/jpeg,image/webp" id="fileInput" hidden>
+      <button id="moreBtn" type="button" class="icon-button more" aria-label="More actions" aria-expanded="false" aria-controls="moreMenu">···</button>
+      <div id="moreMenu" class="menu" role="menu" hidden>
+        <button role="menuitem" type="button" data-menu="source">Image source & permission</button>
+        <button role="menuitem" type="button" data-menu="training">Dataset & validation</button>
+        <button role="menuitem" type="button" data-menu="export">Export annotations</button>
+        <button role="menuitem" type="button" data-menu="help">Help</button>
+      </div>
+    </div>
+  </div>
+  <div id="imageWorkbench" class="image-workbench">
+    <div class="toolbar" role="toolbar" aria-label="Image editing toolbar">
+      <div class="tool-group">
+        <button type="button" class="tool active" data-tool="move" aria-pressed="true">Pan</button>
+        <button type="button" class="tool" data-tool="polygon" aria-pressed="false">Polygon</button>
+        <button type="button" class="tool" data-tool="brush" aria-pressed="false">Brush</button>
+        <button type="button" class="tool" data-tool="erase" aria-pressed="false">Erase</button>
+        <button type="button" class="tool" data-tool="measure" aria-pressed="false">Measure</button>
+        <button id="undoBtn" type="button" class="tool">Undo</button>
+      </div>
+      <div class="annotation-tools">
+        <label for="regionLabel">Label</label><input id="regionLabel" type="text" maxlength="70" placeholder="Visible region" aria-label="Annotation label">
+        <label for="brushSize">Size</label><input id="brushSize" type="range" min="5" max="80" value="22" aria-label="Brush size"><span id="brushSizeValue">22 px</span>
+        <button id="finishOutlineBtn" type="button" class="button strong">Finish outline</button>
+      </div>
+      <div class="quality-controls">
+        <button id="qcBtn" type="button" class="button subtle">Check quality</button>
+        <button id="aiBtn" type="button" class="button strong">Analyze image</button>
+        <button id="cancelAiBtn" type="button" class="button subtle" hidden>Cancel</button>
+      </div>
+      <div class="toolbar-right"><button id="resultsBtn" type="button" class="button minimal" aria-expanded="false">Results <span id="resultsCount"></span></button><button id="fitBtn" type="button" class="button minimal">Fit image</button></div>
+    </div>
+    <div class="main-shell" id="mainShell">
+      <main class="workspace" id="workspace">
+        <section class="image-stage" id="imageStage" aria-label="Gross image, image annotations, and quality overlays">
+          <div id="emptyState" class="empty-state">
+            <div class="empty-line-icon" aria-hidden="true">▧</div><h2>Specimen imaging workspace</h2>
+            <p>Open a public or authorized image to examine, annotate, and review.</p>
+            <button id="emptyOpenBtn" type="button" class="button strong">Open sample image</button>
+          </div>
+          <canvas id="imageCanvas" tabindex="0" aria-label="Image workspace, pan or annotate"></canvas>
+          <div class="stage-top" id="imageContext" hidden><span id="imageBadge"></span></div>
+          <div class="stage-bottom" id="stageTools" hidden>
+            <span id="measureHint" class="stage-hint"></span>
+            <div class="zoom-group"><button id="zoomOut" type="button" aria-label="Zoom out">−</button><span id="zoomLabel">100%</span><button id="zoomIn" type="button" aria-label="Zoom in">+</button></div>
+          </div>
+        </section>
+        <div class="underbar" role="status" aria-live="polite"><span id="statusText">Select a specimen</span><span id="underbarRight">Public images only · no clinical authorization</span></div>
+      </main>
+      <section id="detailPanel" class="detail-panel" aria-label="Active workspace details" hidden>
+        <header><div class="detail-overline" id="detailOverline">WORKSPACE</div><h2 id="detailTitle">Image quality</h2><button id="detailClose" type="button" class="text-button" aria-label="Close details">Close</button></header>
+        <div id="detailBody" class="detail-body"></div>
+      </section>
+    </div>
+  </div>
+  <section id="fullPage" class="full-page" hidden><header class="full-head"><div class="case-eyebrow" id="fullKicker">DATA MANAGEMENT</div><h2 id="fullTitle">Dataset Quality</h2><p id="fullSubtitle"></p></header><div id="fullBody" class="full-body"></div></section>
+</div>
+<aside id="sidePanel" class="side-panel" aria-label="Mopec Insight assistant" hidden>
+ <header class="panel-head"><div><div class="panel-kicker" id="panelKicker">SPECIMEN ASSISTANT</div><h2 id="panelTitle">Mopec Insight</h2></div><button id="closePanel" type="button" class="icon-button" aria-label="Collapse Insight panel">×</button></header>
+ <section id="resultsView" class="panel-body" hidden>
+   <div id="qcSummary" class="summary" hidden></div><div id="modelSummary" class="summary" hidden></div>
+   <div class="list-heading"><h3>Review regions <span id="regionCount"></span></h3><button id="reviewBtn" class="text-button" type="button">Review & export</button></div>
+   <div id="regionsList" class="regions-list"><p class="muted">Image findings appear here after analysis.</p></div>
+   <div class="panel-footnote">Suggested findings require expert review. No result is automatically definitive.</div>
+ </section>
+ <section id="chatView" class="chat-view" hidden>
+   <div id="chatMessages" class="chat-scroll" aria-live="polite"><div class="chat-intro">Ask about the visible specimen, quality concerns, annotation candidates, or relevant sources. You remain the final reviewer.</div></div>
+   <form id="chatForm" class="chat-entry">
+     <div class="chat-context-row"><label><input type="checkbox" id="includeImage"> Include current image</label><span id="chatModel">Connected AI</span></div>
+     <div class="chat-entry-row"><textarea id="chatInput" maxlength="650" rows="2" aria-label="Ask Insight" placeholder="Ask Insight a question…"></textarea><button id="sendBtn" type="submit" class="send-button" aria-label="Send message">➤</button></div>
+     <div class="chat-privacy">Answers are suggestions; sources and observations require review.</div>
+   </form>
+ </section>
+</aside>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<dialog id="dialog" class="modal" aria-labelledby="dialogTitle"><div class="dialog-head"><h2 id="dialogTitle">Details</h2><button id="closeDialog" type="button" class="icon-button" aria-label="Close dialog">×</button></div><div class="dialog-content" id="dialogContent"></div></dialog>
+<dialog id="qrDialog" class="modal qr-modal"><div class="dialog-head"><h2>Scan case QR</h2><button type="button" class="icon-button" id="qrClose" aria-label="Close scanner">×</button></div><div class="dialog-content"><p>Scan an approved case link or the public training sample QR. This public site cannot open hospital records.</p><video id="qrVideo" muted playsinline autoplay></video><p id="qrFeedback" role="status">Camera not started</p><div class="field"><label for="qrManual">Or paste the QR contents</label><input id="qrManual" placeholder="https://…/studio.html?case=kidney-cysts"></div><div class="action-row"><button type="button" class="button subtle" id="qrStop">Stop camera</button><button type="button" class="button strong" id="qrManualGo">Open case link</button></div></div></dialog>
+</div></body></html>
