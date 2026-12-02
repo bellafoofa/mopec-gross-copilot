@@ -612,6 +612,33 @@ function drawReferenceMask(record,reference){
    preview_only:w!==state.naturalWidth||h!==state.naturalHeight,
    reference_source_unverified:true,reference_mask_expected_white_foreground:true,tp,fp,fn};
 }
+function exportManualMask(){
+  if(!state.image){toast('Open a specimen image first.');return;}
+  const polygons=state.manual.filter(p=>['Accepted','Edited'].includes(p.status)&&Array.isArray(p.points)&&p.points.length>=3);
+  if(!polygons.length){toast('Accept an independently inspected manual outline before exporting a mask.');return;}
+  const width=state.naturalWidth,height=state.naturalHeight;
+  // Browser-side full-resolution mask export is intentionally limited. Very large
+  // PathCam images require offline tiling to avoid exhausting workstation memory.
+  if(width*height>16_000_000||Math.max(width,height)>8192){
+    toast('Image is too large for safe in-browser mask export. Use an approved offline tiling workflow.');return;
+  }
+  const c=document.createElement('canvas');c.width=width;c.height=height;
+  const q=c.getContext('2d');if(!q){toast('Cannot allocate mask canvas.');return;}
+  q.fillStyle='#000';q.fillRect(0,0,width,height);q.fillStyle='#fff';
+  for(const poly of polygons){
+    q.beginPath();
+    poly.points.forEach((p,i)=>i?q.lineTo(p.x,p.y):q.moveTo(p.x,p.y));
+    q.closePath();q.fill();
+  }
+  c.toBlob(blob=>{
+    if(!blob){toast('Could not encode a PNG mask; use the annotation JSON instead.');return;}
+    const u=URL.createObjectURL(blob),a=document.createElement('a');
+    a.href=u;a.download=('mopec-'+(state.entry.id||'research')+'-manual-review-mask.png').replace(/[^a-z0-9._-]/gi,'_');
+    document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);
+    toast('Binary manual mask exported. Operator acceptance is NOT independent ground truth.');
+  },'image/png');
+}
+
 function trainingDialog(){
  if(!state.image){toast('Open a research image first.');return;}
  const accepted=state.manual.filter(x=>['Accepted','Edited'].includes(x.status)).length;
@@ -626,7 +653,7 @@ function trainingDialog(){
  '<div id="maskAgreement" class="note" style="display:none"></div>'+
  '<h3>Research export</h3>'+
  '<p>Download labeled regions, image provenance, reviewer decisions, QC observations and Clippy feedback. An export is a <em>candidate dataset record</em>, not a training-ready expert reference set.</p>'+
- '<div class="action-row"><button class="button subtle" id="exportClippySet">Export Clippy feedback</button><button class="button strong" id="exportData">Export annotation dataset record</button></div>'+
+ '<div class="action-row"><button class="button subtle" id="exportClippySet">Export Clippy feedback</button><button class="button subtle" id="exportMask">Export manual mask PNG</button><button class="button strong" id="exportData">Export annotation record</button></div>'+
  '<p style="font-size:11px;margin-top:12px">For actual training, use the repository dataset-manifest validator and offline segmentation evaluator with a held-out, independent case split.</p>',()=>{
   let maskObjectURL=null,loaded=null,selectedFile=null;
   $('referenceUpload').onchange=async()=>{
@@ -656,6 +683,7 @@ function trainingDialog(){
     instruction:'Expert review and licensed source citations are required before training.'});
    toast('Clippy feedback dataset exported. No automatic model training occurred.');
   };
+  $('exportMask').onclick=exportManualMask;
   $('exportData').onclick=()=>{
    downloadJson('mopec-'+state.entry.id+'-annotation-dataset.json',{
     schema:'ltu-mopec-image-annotation-dataset/0.1',record:buildRecord(),
