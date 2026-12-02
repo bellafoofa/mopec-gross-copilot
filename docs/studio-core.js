@@ -429,7 +429,7 @@ async function askInsight(event){
  if(event)event.preventDefault();
  if(state.chatBusy)return;
  const question=$('chatInput').value.trim();
- if(question.length<3){toast('Enter a specific question for Clippy.');return;}
+ if(question.length<3){toast('Enter a specific question for Insight.');return;}
  const attach=$('includeImage').checked;
  if(attach&&!state.image){toast('Open an image or turn off Include image.');return;}
  const submit=()=>send(question,attach);
@@ -438,7 +438,7 @@ async function askInsight(event){
 async function send(question,attach){
  state.chatBusy=true;const startedAt=performance.now();$('sendBtn').disabled=true;$('chatInput').value='';
  addMessage('user',question);
- const waiting=document.createElement('div');waiting.className='message assistant';waiting.textContent='Clippy is reviewing the request…';$('chatMessages').append(waiting);scrollChat();
+ const waiting=document.createElement('div');waiting.className='message assistant';waiting.textContent='Insight is reviewing the request…';$('chatMessages').append(waiting);scrollChat();
  const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),58000);
  try{
   const payload={question,source:state.entry?'Gross research photograph · organ hint '+state.entry.organ:'No image attached',
@@ -542,7 +542,7 @@ function calibrationDialog(){
 }
 function modelDialog(){
  openDialog('Research AI model',
-  '<p>Select a model for the next analysis or Clippy answer. The choices have not been compared on an independent, expert-labeled gross pathology test set.</p>'+
+  '<p>Select a model for the next analysis or Insight answer. The choices have not been compared on an independent, expert-labeled gross pathology test set.</p>'+
   '<label class="checkline"><input type="radio" name="modelChoice" value="quick" '+(state.modelMode==='quick'?'checked':'')+'><span><strong>Quick preview</strong> — Mistral Small 3.1; faster on one public test photograph. Not verified as more clinically accurate.</span></label>'+
   '<label class="checkline"><input type="radio" name="modelChoice" value="detailed" '+(state.modelMode==='detailed'?'checked':'')+'><span><strong>Alternative model</strong> — Qwen 3.8 27B alternative; may be slower or time out. There is no evidence it is more clinically accurate.</span></label>'+
   '<div class="warning">Neither model provides validated pathology diagnosis, calibrated confidence or ground-truth segmentation masks.</div>'+
@@ -566,7 +566,7 @@ function sourceDialog(){
  '<div class="field"><label>License / permission</label><span>'+escapeHtml(s.license||'Not verified')+'</span></div>'+
  (s.url?'<p><a target="_blank" rel="noopener noreferrer" href="'+safeUrl(s.url)+'">Open original source record</a></p>':'')+
  '<div class="warning">Only public, synthetic, or explicitly authorized de-identified images belong in this demo. Do not use hospital cases, protected specimen identifiers or proprietary Mopec data without an approved environment and agreement.</div>'+
- '<p>Cloud AI transmission is initiated only when you select Analyze image or Clippy with Include image. This student interface is not a hospital data system.</p>');
+ '<p>Cloud AI transmission is initiated only when you select Analyze image or Insight with Include image. This student interface is not a hospital data system.</p>');
 }
 function helpDialog(){
  openDialog('Help',
@@ -575,7 +575,7 @@ function helpDialog(){
  '<p><strong>Outline:</strong> Click or tap tissue-boundary points, then press Finish outline or Enter. The outline stays pending until reviewed.</p>'+
  '<p><strong>Measure:</strong> Select two points. The distance remains in pixels until calibrated against a known physical scale.</p>'+
  '<p><strong>Analyze image:</strong> Cloud model returns preliminary, human-reviewable boxes. No calibrated probability or diagnostic confirmation.</p>'+
- '<p><strong>Clippy:</strong> Ask an image question or a research reference question. For faster text-only questions, leave Include image unchecked.</p>'+
+ '<p><strong>Insight:</strong> Ask an image question or a research reference question. For faster text-only questions, leave Include image unchecked.</p>'+
  '<h3>Keyboard shortcuts</h3><div class="help-keys"><kbd>Enter</kbd><span>Finish outline</span><kbd>Esc</kbd><span>Cancel outline / close panel</span><kbd>F</kbd><span>Fit image</span><kbd>Ctrl/⌘ + Z</kbd><span>Undo last mark</span></div>'+
  '<div class="note">Research prototype · no PHI · no automated diagnosis, stage, coding, or billing decisions.</div>');
 }
@@ -653,8 +653,8 @@ function trainingDialog(){
  '<button class="button subtle" id="compareMask" disabled>Preview mask agreement</button>'+
  '<div id="maskAgreement" class="note" style="display:none"></div>'+
  '<h3>Research export</h3>'+
- '<p>Download labeled regions, image provenance, reviewer decisions, QC observations and Clippy feedback. An export is a <em>candidate dataset record</em>, not a training-ready expert reference set.</p>'+
- '<div class="action-row"><button class="button subtle" id="exportClippySet">Export Clippy feedback</button><button class="button subtle" id="exportMask">Export manual mask PNG</button><button class="button strong" id="exportData">Export annotation record</button></div>'+
+ '<p>Download labeled regions, image provenance, reviewer decisions, QC observations and Insight feedback. An export is a <em>candidate dataset record</em>, not a training-ready expert reference set.</p>'+
+ '<div class="action-row"><button class="button subtle" id="exportInsightSet">Export Insight feedback</button><button class="button subtle" id="exportMask">Export manual mask PNG</button><button class="button strong" id="exportData">Export annotation record</button></div>'+
  '<p style="font-size:11px;margin-top:12px">For actual training, use the repository dataset-manifest validator and offline segmentation evaluator with a held-out, independent case split.</p>',()=>{
   let maskObjectURL=null,loaded=null,selectedFile=null;
   $('referenceUpload').onchange=async()=>{
@@ -677,12 +677,12 @@ function trainingDialog(){
        ' Uploaded reference and reviewer qualifications are NOT independently verified.';
    }catch(e){toast(e.message);}
   };
-  $('exportClippySet').onclick=()=>{
+  $('exportInsightSet').onclick=()=>{
    downloadJson('mopec-clippy-evaluation.json',{schema:'ltu-mopec-clippy-eval/0.1',source:state.entry?.origin,
     messages:state.chatHistory.slice(-16),ratings:state.chatFeedback,
     labels_not_independently_verified:true,training_performed:false,
     instruction:'Expert review and licensed source citations are required before training.'});
-   toast('Clippy feedback dataset exported. No automatic model training occurred.');
+   toast('Insight feedback dataset exported. No automatic model training occurred.');
   };
   $('exportMask').onclick=exportManualMask;
   $('exportData').onclick=()=>{
@@ -713,8 +713,8 @@ function wire(){
  $('undoBtn').onclick=undo;$('fitBtn').onclick=fit;
  $('zoomIn').onclick=()=>zoomBy(1.2);$('zoomOut').onclick=()=>zoomBy(1/1.2);
  $('reviewBtn').onclick=reviewDialog;
- $('chatForm').onsubmit=askClippy;
- $('chatInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();askClippy(e);}});
+ $('chatForm').onsubmit=askInsight;
+ $('chatInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();askInsight(e);}});
  $('moreBtn').onclick=()=>{
   $('moreMenu').hidden=!$('moreMenu').hidden;$('moreBtn').setAttribute('aria-expanded',String(!$('moreMenu').hidden));
  };
