@@ -368,7 +368,7 @@ async function reviewDetectorCrops(result,ctrl,key,image){
  result.candidates=displayProposals(result.raw_candidates,result.scope_excluded||[]);
  for(const x of result.candidates){if(result.candidates.some(y=>x.id!==y.id&&x.target_id!==y.target_id&&boxIoU(x.box,y.box)>=.55)){x.overlap_warning=true;x.rationale+=' Overlaps another category; resolve during review.';}}
  const withheld=result.raw_candidates.filter(x=>x.crop_check==='disagrees').length;
- const incomplete=result.status==='partial'||result.review_budget_excluded>0||(result.scope_excluded||[]).length>0||result.searches?.some(x=>x.truncated||x.invalid_count>0)||result.crop_checks.some(x=>x.check==='uncertain'||x.check==='unavailable'||x.check==='distributed');
+ const incomplete=result.candidates.some(x=>x.review_tier!=='individual')||result.status==='partial'||result.review_budget_excluded>0||(result.scope_excluded||[]).length>0||result.searches?.some(x=>x.truncated||x.invalid_count>0)||result.crop_checks.some(x=>x.check==='uncertain'||x.check==='unavailable'||x.check==='distributed');
  result.status=incomplete?'partial':result.candidates.length?'preliminary':'no_localized_proposals';
  result.morphology=summarizeProposals(result.candidates)+' '+(withheld?withheld+' rejected by crop check. ':'');
  result.morphology+=(incomplete?'Search incomplete; review the whole photograph. ':'')+'This does not establish normal tissue or exclude other findings.';
@@ -421,7 +421,7 @@ function analyze({force=false}={}){
  const startedAt=performance.now();
  if(state.working)return;
  const inputImage=state.image,analysisKey=currentAnalysisKey();
- if(!force&&state.analysis&&state.analysisKey===analysisKey&&state.analysis.candidates?.some(x=>x.review_tier==='individual')){openResults();toast('Showing the existing result for this image.');return;}
+ if(!force&&state.analysis&&state.analysisKey===analysisKey&&state.analysis.candidates?.filter(x=>x.review_tier==='individual').length>=3){openResults();toast('Showing the existing result for this image.');return;}
  state.working=true;$('aiBtn').disabled=true;$('aiBtn').textContent='Analyzing…';$('cancelAiBtn').hidden=false;
  setStatus('Research AI is analyzing the image…');
  const ctrl=new AbortController();state.request=ctrl;
@@ -434,7 +434,7 @@ function analyze({force=false}={}){
   const receivedAt=performance.now();phase='Checking region crops';const raw=res?.ok?await res.json().catch(()=>null):null;const result=raw&&Array.isArray(raw.candidates)?raw:{status:'partial',model:'Localization unavailable',candidates:[],searches:[],review_budget_excluded:0,localization_error:'Localization unavailable; interpretation is separate.'};
   if(state.image!==inputImage||ctrl.signal.aborted||state.request!==ctrl)return;
   await reviewDetectorCrops(result,ctrl,analysisKey,inputImage);
-  phase='Refining smaller structures';await automaticTileSearch(result,ctrl,analysisKey,inputImage);
+  phase='Refining smaller structures';const refineCtrl=new AbortController();const stopRefinement=()=>refineCtrl.abort();ctrl.signal.addEventListener('abort',stopRefinement,{once:true});const refineTimer=setTimeout(stopRefinement,12000);try{await automaticTileSearch(result,refineCtrl,analysisKey,inputImage);}finally{clearTimeout(refineTimer);ctrl.signal.removeEventListener('abort',stopRefinement);}if(refineCtrl.signal.aborted&&!ctrl.signal.aborted){result.status='partial';result.morphology=summarizeProposals(result.candidates)+' Smaller-region search timed out; initial candidates retained.';}
   phase='Completing interpretation';const interpretationResult=await interpretation;
   result.interpretation=interpretationResult?.answer?{answer:String(interpretationResult.answer),sources:interpretationResult.sources||[],model:interpretationResult.model||null,type:interpretationResult.type}:null;
   result.localization_summary=result.morphology;
@@ -444,7 +444,7 @@ function analyze({force=false}={}){
   const previous=(state.localizationRuns||[]).filter(r=>r.input_key===analysisKey&&!r.method).at(-1);result.repeatability=previous?{...repeatability(previous.displayed,result.candidates),incomplete_run:previous.status==='partial'||result.status==='partial'}:null;
   state.localizationRuns=[...(state.localizationRuns||[]),{at:new Date().toISOString(),input_key:analysisKey,interpretation:result.interpretation,model:result.model,searches:result.searches,checks:result.crop_checks,proposals:result.raw_candidates,scope_excluded:result.scope_excluded||[],auto_refinement:result.auto_refinement||null,displayed:result.candidates,repeatability:result.repeatability,status:result.status,elapsed_ms:Math.round(performance.now()-startedAt)}].slice(-6);
   state.analysis=result;state.analysisKey=analysisKey;state.analysisLatencyMs=Math.round(performance.now()-startedAt);state.analysisTiming={encode_ms:Math.round(encodedAt-startedAt),request_ms:Math.round(receivedAt-encodedAt),parse_ms:Math.round(performance.now()-receivedAt)};
-  state.regions=[...state.regions.filter(r=>r.source==='Manual'||r.source==='AI').map(r=>r.source==='AI'&&r.status!=='Superseded'?{...r,status:'Superseded',prior_status:r.status}:r),...(result.candidates||[]).filter(x=>Array.isArray(x.box)&&x.box.length===4&&x.box.every(Number.isFinite))
+  const preserveReviewed=state.regions.filter(r=>r.source==='AI'&&r.status==='Accepted'&&r.analysis_input===analysisKey);state.regions=[...state.regions.filter(r=>r.source==='Manual'||r.source==='AI').map(r=>r.source==='AI'&&r.status!=='Superseded'&&!preserveReviewed.includes(r)?{...r,status:'Superseded',prior_status:r.status}:r),...(result.candidates||[]).filter(x=>geometryOK(x)&&!preserveReviewed.some(r=>boxIoU(r.box,x.box)>.65))
   .map((x,i)=>({id:'AI-'+Date.now()+'-'+i,label:String(x.label||'Candidate region'),rationale:String(x.rationale||''),
     box:x.box.map(Number),original_box:x.box.map(Number),status:'Pending',source:'AI',model:result.model||'Unknown',analysis_input:analysisKey,target_id:x.target_id,crop_check:x.crop_check,review_tier:x.review_tier||'uncertain',refinement_source:x.refinement_source||null,overlap_warning:!!x.overlap_warning}))];
   setStatus(result.candidates.length+' candidate regions · '+(state.analysisLatencyMs/1000).toFixed(1)+' s'+(result.status==='partial'?' · incomplete search':' · needs review'));
@@ -526,7 +526,7 @@ function renderResults(){
  list.innerHTML='';
  for(const item of items){
   const el=document.createElement('article');el.className='region'+(item.status==='Accepted'?' reviewed':'')+(state.selected===item.id?' selected':'');
-  const wide=item.box&&item.box[2]*item.box[3]>=180000;el.innerHTML='<div class="region-top"><button class="region-title text-button" data-action="select" type="button">'+escapeHtml(regionName(item)+' · '+item.label)+'</button><span class="region-status">'+escapeHtml(item.status)+'</span></div>'+
+  const wide=item.review_tier==='broad';el.innerHTML='<div class="region-top"><button class="region-title text-button" data-action="select" type="button">'+escapeHtml(regionName(item)+' · '+item.label)+'</button><span class="region-status">'+escapeHtml(item.status==='Pending'?(item.review_tier==='broad'?'Broad region':item.review_tier==='uncertain'?'Uncertain':'Pending'):item.status)+'</span></div>'+
     '<p>'+(item.source==='AI'?'AI proposal · '+escapeHtml(item.rationale||'Review the image')+(wide?' · Broad region; inspect localization.':''):
     item.source==='Manual'?'User-drawn detection box · '+escapeHtml(item.rationale||'Review coordinates'):'Human-drawn outline · independent reference not established')+'</p>'+
     '<div class="region-actions"><button data-action="locate" hidden>Locate</button><button data-action="accept">Accept</button><button data-action="edit">'+(item.box?'Edit box':'Rename')+'</button><button data-action="rename">Rename</button><button data-action="trace">Trace boundary</button><button data-action="mask">Refine mask</button><button data-action="measure">Measure region</button><button data-action="reject">Reject</button><button data-action="ask">Ask Insight</button></div>';
