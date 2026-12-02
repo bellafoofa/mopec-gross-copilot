@@ -403,3 +403,5 @@ html[data-theme=dark] .toolbar .tool.active:has(.tool-glyph){background:#415b64;
 .measurement-actions button{flex:1;min-height:38px}
 #maskLinkStatus{overflow-wrap:anywhere}
 @media(max-width:760px){.measurement-actions button{min-height:44px}.review-switch button{min-height:48px}}
+
+#modelSummary h3{font-size:17px;letter-spacing:0}.region-actions [data-action=measure],.region-actions [data-action=trace]{flex-basis:45%}.measurement-row strong{font-size:14px}.review-switch button:focus-visible{outline:2px solid #6b9bb0;outline-offset:-3px}
