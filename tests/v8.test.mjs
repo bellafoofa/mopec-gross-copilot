@@ -37,7 +37,7 @@ test('unknown catalog image does not fetch arbitrary URL',async()=>{
  assert.equal(r.status,404);
 });
 
-test('vision reports subjective percent scores without claiming diagnostic calibration',async()=>{
+test('vision suppresses uncalibrated subjective percentages',async()=>{
  const fake=async()=>Response.json({model:'qwen/qwen3.8-27b',choices:[{message:{content:JSON.stringify({
   morphology:'A rounded tan focus is visually distinguishable',organ_hypothesis:'Kidney',organ_visual_support_pct:84,
   quality_flags:[],possible_considerations:[{label:'Focal neoplasm pattern',rationale:'Gross color contrast',visual_support_pct:62}],
@@ -45,7 +45,7 @@ test('vision reports subjective percent scores without claiming diagnostic calib
   suggested_next_review:'Correlate with gross description and available pathology findings'
  })}}]});
  const r=await vision(make('/api/vision','POST',{image:photo,source:'Kidney gross specimen'}),{GROQ_API_KEY:'PRIVATE'},fake);
- const d=await r.json();assert.equal(r.status,200);assert.equal(d.organ_visual_support_pct,84);
- assert.equal(d.possible_considerations[0].visual_support_pct,62);assert.equal(d.candidates[0].confidence,71);
- assert.ok(d.candidates[0].confidence_kind.includes('not diagnosis likelihood'));assert.equal(d.confidence,'Not calibrated');
+ const d=await r.json();assert.equal(r.status,200);assert.equal(d.organ_visual_support_pct,null);
+ assert.equal(d.possible_considerations[0].visual_support_pct,null);assert.equal(d.candidates[0].confidence,null);
+ assert.match(d.candidates[0].confidence_kind,/Not calibrated/);assert.equal(d.confidence,'Not calibrated');
 });
