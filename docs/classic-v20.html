@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f6f7f9"><meta name="description" content="Mopec specimen capture and AI analysis prototype">
+<title>Mopec · Capture &amp; Analysis</title><link rel="stylesheet" href="/workstation.css?v=10.0"><link rel="stylesheet" href="/workstation-sponsor.css?v=10.1"><link rel="stylesheet" href="/workstation-v11.css?v=11.2"><link rel="stylesheet" href="/workstation-v12.css?v=12.0"><link rel="stylesheet" href="/workstation-v14.css?v=14.0"><script defer src="/workstation-core.js?v=11.2"></script><script defer src="/workstation-analysis.js?v=11.2"></script><script defer src="/workstation-workflow.js?v=10.1"></script><script defer src="/workstation-chat.js?v=10.2"></script><script defer src="/workstation-sponsor.js?v=11.2"></script><script defer src="/workstation-imaging-v11.js?v=11.2"></script><script defer src="/workstation-segmentation-v11.js?v=11.2"></script><script defer src="/workstation-ops-v11.js?v=11.2"></script><script defer src="/workstation-v12.js?v=12.0"></script><script defer src="/workstation-v14.js?v=14.0"></script><script defer src="/workstation-boot.js?v=11.0"></script><style>
+/* Classic v20: intentionally preserve the sharp, utilitarian Capture DX look. */
+body.classic-v20 .top{height:52px;padding:0 16px}
+body.classic-v20 .top-sub{font-size:11px}
+body.classic-v20 .nav{width:164px;padding:12px 8px;gap:2px}
+body.classic-v20 .nav button{min-height:36px;padding:9px 10px;font-size:11px;border-radius:3px}
+body.classic-v20 .nav button svg{width:16px;height:16px}
+body.classic-v20 .nav h3{font-size:9px}
+body.classic-v20 .case-header{padding:12px 17px}
+body.classic-v20 .case-header h1{font-size:19px}
+body.classic-v20 .steps{padding:7px 17px}
+body.classic-v20 .step{font-size:10px}
+body.classic-v20 .analysis-area{padding:9px 12px}
+body.classic-v20 .toolrow{gap:3px;padding:5px 7px;min-height:43px}
+body.classic-v20 .toolrow .btn{min-height:32px;padding:6px 10px;font-size:11px}
+body.classic-v20 .toolrow .separator{display:none}
+body.classic-v20 .btn,body.classic-v20 select,body.classic-v20 .panel,body.classic-v20 .v14-privacy,body.classic-v20 .v14-thumb,body.classic-v20 textarea{border-radius:3px!important;box-shadow:none!important}
+body.classic-v20 .btn.primary{background:#285b7e;border-color:#285b7e}
+body.classic-v20 .viewer{height:clamp(400px,64vh,820px)}
+body.classic-v20 .analyze-band{padding:9px 11px}
+body.classic-v20 .stat{font-size:10px}
+body.classic-v20 .assistant{width:330px;flex-basis:330px;top:52px;min-height:calc(100vh - 52px);max-height:calc(100vh - 52px)}
+body.classic-v20.classic-compact #analysisFoot,body.classic-v20.classic-compact .finding .score{display:none}
+.classic-more{position:relative}
+.classic-more>summary{cursor:pointer;list-style:none;border:1px solid var(--line);background:var(--surface);padding:8px 9px;font-size:11px;font-weight:600;min-height:32px}
+.classic-more>summary:after{content:" ▾";color:var(--muted)}
+.classic-more>summary::-webkit-details-marker,.classic-results>summary::-webkit-details-marker,.classic-navmore>summary::-webkit-details-marker{display:none}
+.classic-more-items{position:absolute;z-index:18;top:calc(100% + 3px);right:0;width:190px;background:var(--surface);border:1px solid var(--line);padding:7px;display:grid;gap:3px;box-shadow:0 8px 24px #10283e22}
+.classic-more-items>.btn,.classic-more-items>label{width:100%;justify-content:flex-start;display:flex;white-space:normal;padding:8px;min-height:34px}
+.classic-results{margin-top:10px;background:var(--surface);border:1px solid var(--line)}
+.classic-results>summary{cursor:pointer;list-style:none;padding:11px 12px;font-size:11px;font-weight:700;display:flex;align-items:center;gap:8px}
+.classic-results>summary:before{content:"▸";color:var(--accent)}
+.classic-results[open]>summary:before{content:"▾"}
+.classic-results .split-results{margin:0;padding:10px;border-top:1px solid var(--line)}
+.classic-results-hint{margin-left:auto;font-weight:400;font-size:10px;color:var(--muted)}
+.classic-navmore{margin:7px 2px 0;padding-top:6px;border-top:1px solid var(--line);position:relative}
+.classic-navmore>summary{cursor:pointer;list-style:none;color:var(--muted);font-size:11px;padding:9px 10px}
+.classic-navmore>summary:before{content:"⋯";font-size:16px;font-weight:bold;margin-right:8px}
+.classic-navmore-buttons{display:grid;gap:3px}
+.v20-mode{font-size:10px!important}
+.v20-scope{border:1px solid var(--line);font-size:9px;padding:6px 8px;color:var(--muted);white-space:nowrap}
+@media(max-width:950px){
+body.classic-v20 .nav{width:58px;padding:8px 4px}
+body.classic-v20 .nav>button{font-size:0;padding:10px 0;justify-content:center}
+body.classic-v20 .nav>button svg{width:19px;height:19px}
+.classic-navmore>summary{font-size:0;text-align:center;padding:8px 0}
+.classic-navmore>summary:before{font-size:20px;margin:0}
+.classic-navmore-buttons{position:absolute;left:48px;top:0;z-index:24;width:180px;background:var(--surface);border:1px solid var(--line);padding:7px;box-shadow:0 8px 22px #0002}
+.classic-navmore-buttons button{font-size:11px!important;justify-content:flex-start!important;padding:9px!important}
+body.classic-v20 .assistant{top:52px;height:calc(100dvh - 52px);min-height:0;max-height:none;width:min(390px,95vw)}
+body.classic-v20 .viewer{height:clamp(350px,59vh,720px)}
+body.classic-v20 .analysis-area{padding:7px}
+}
+@media(max-width:640px){
+body.classic-v20 .top{height:50px;padding:0 9px}
+body.classic-v20 .top-sub,.v20-scope{display:none}
+body.classic-v20 .workstation{display:block;padding-bottom:68px}
+body.classic-v20 .nav{position:fixed;bottom:0;left:0;right:0;height:66px;width:100%;padding:3px 5px max(3px,env(safe-area-inset-bottom));z-index:25;border:0;border-top:1px solid var(--line);background:var(--surface);display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0}
+body.classic-v20 .nav>button{font-size:9px!important;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:4px 0;min-height:51px}
+body.classic-v20 .nav>button svg{width:18px;height:18px}
+body.classic-v20 .nav>h3,body.classic-v20 .nav .nav-foot{display:none}
+.classic-navmore{margin:0;padding:0;border:0}
+.classic-navmore>summary{font-size:9px;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:51px;padding:4px 0}
+.classic-navmore>summary:before{font-size:18px;margin:0}
+.classic-navmore-buttons{left:auto;right:0;top:auto;bottom:calc(100% + 5px)}
+body.classic-v20 .case-header{display:flex;flex-wrap:wrap;padding:10px;gap:5px}
+body.classic-v20 .case-header>div:first-child{flex-basis:100%}
+body.classic-v20 .case-header h1{font-size:16px}
+body.classic-v20 .case-header .right-actions{width:100%;margin:0;justify-content:space-between}
+body.classic-v20 .case-control select{width:calc(100vw - 146px);max-width:none;min-width:0}
+body.classic-v20 .steps{padding:7px 10px;overflow:auto}
+body.classic-v20 .step{font-size:9px}
+body.classic-v20 .step .num{display:none}
+body.classic-v20 .analysis-area{padding:5px}
+body.classic-v20 .toolrow{gap:3px;padding:5px}
+body.classic-v20 .toolrow .btn{padding:6px 7px;font-size:10px;min-height:35px}
+body.classic-v20 .toolrow #analyzeBtn{margin-left:auto}
+.classic-more>summary{padding:8px;min-height:35px}
+body.classic-v20 .viewer{height:min(57dvh,570px);min-height:300px}
+body.classic-v20 .analyze-band{padding:8px}
+body.classic-v20 .analyze-band .status-list{gap:8px}
+body.classic-v20 .stat{font-size:9px;gap:4px}
+body.classic-v20 #imageInfo{display:none}
+body.classic-v20 .split-results{grid-template-columns:1fr}
+body.classic-v20 .assistant{top:50px;height:calc(100dvh - 116px);width:min(390px,100vw)}
+body.classic-v20 .page{padding:11px}
+body.classic-v20 #page-analysis{padding:0}
+body.classic-v20 .toast{bottom:72px}
+}
+</style></head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" class="hidden" aria-hidden="true">
+<symbol id="i-cases" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="1" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 9h10M7 13h8M7 17h6" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+<symbol id="i-camera" viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v12H3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="14" r="4" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+<symbol id="i-analysis" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="1" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 15l3-4 3 2 3-4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 8h3" stroke="currentColor" stroke-width="1.5"/></symbol>
+<symbol id="i-evidence" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M15 3v5h4M8 12h8M8 16h6" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+<symbol id="i-book" viewBox="0 0 24 24"><path d="M3 5c4-2 7-1 9 1 2-2 5-3 9-1v14c-4-1-7 0-9 2-2-2-5-3-9-2z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 6v15" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+<symbol id="i-library" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13" y="3" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="3" y="13" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13" y="13" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+<symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+<symbol id="i-chat" viewBox="0 0 24 24"><path d="M3 4h18v13H9l-5 4v-4H3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7 9h10M7 13h7" stroke="currentColor" stroke-width="1.5"/></symbol>
+<symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 17V3m-5 5 5-5 5 5M4 16v4h16v-4" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4v16l13-8z" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+<symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
+</svg>
+<div class="app">
+<header class="top">
+  <div class="logo"><span class="logo-mark"></span> Mopec</div><span class="top-sub">Capture &amp; Analysis</span><div class="top-spacer"></div>
+  <div class="top-actions">
+    <span id="modelStatus" class="case-pill" aria-live="polite">AI · Checking</span>
+    <button id="themeBtn" type="button" class="icon-btn" title="Toggle light / dark appearance" aria-label="Toggle theme">◐</button>
+    <button id="chatToggle" type="button" class="btn" aria-expanded="false" aria-controls="assistant"><svg><use href="#i-chat"></use></svg><span class="label">Clippy</span></button>
+  </div>
+</header>
+<div class="workstation">
+<nav class="nav" aria-label="Primary">
+  <h3>WORKSPACE</h3>
+  <button type="button" data-nav="cases"><svg><use href="#i-cases"></use></svg>Cases</button>
+  <button type="button" data-nav="capture"><svg><use href="#i-camera"></use></svg>Capture</button>
+  <button type="button" data-nav="analysis" class="active"><svg><use href="#i-analysis"></use></svg>AI Analysis</button>
+  <button type="button" data-nav="review"><svg><use href="#i-evidence"></use></svg>Review &amp; Evidence</button>
+  <h3>REFERENCE</h3>
+  <button type="button" data-nav="guidance"><svg><use href="#i-book"></use></svg>Grossing Guidance</button>
+  <button type="button" data-nav="library"><svg><use href="#i-library"></use></svg>Image Library</button>
+  <button type="button" data-nav="models"><svg><use href="#i-settings"></use></svg>Models &amp; Setup</button>
+  <div class="nav-foot"><span class="dot"></span> Source-aware image review<br>Public / synthetic samples only</div>
+</nav>
+<div class="center">
+  <div class="case-header">
+    <div><div class="eyebrow" id="caseKicker">SPECIMEN REVIEW · IMAGE 01</div><h1 id="caseTitle">Select a specimen</h1><p class="subtitle" id="caseSubtitle">Choose a public specimen from the library or import an approved image.</p></div>
+    <div class="right-actions"><div class="case-control"><label for="caseSelect" class="sr-only">Active case</label><select id="caseSelect"><option>Loading library…</option></select></div><button id="importTop" class="btn" type="button"><svg><use href="#i-upload"></use></svg>Open image</button></div>
+  </div>
+  <div class="steps" aria-label="Review steps">
+    <span class="step current" id="step1"><span class="num">1</span>Capture</span><span class="step arrow">›</span>
+    <span class="step" id="step2"><span class="num">2</span>Image QC</span><span class="step arrow">›</span>
+    <span class="step" id="step3"><span class="num">3</span>AI analysis</span><span class="step arrow">›</span>
+    <span class="step" id="step4"><span class="num">4</span>PA review</span>
+  </div>
+  <section id="page-analysis" class="page active" aria-label="AI Analysis">
+    <div class="analysis-area">
+      <div class="toolrow" role="toolbar" aria-label="Image annotation tools">
+        <button class="btn active" type="button" data-tool="move">Move</button>
+        <button class="btn" type="button" data-tool="brush">Brush</button>
+        <button class="btn" type="button" data-tool="erase">Erase</button>
+        <button id="undoMark" class="btn" type="button">Undo</button>
+        <button class="btn" type="button" data-tool="measure">Measure</button>
+        <span class="separator"></span><label><input id="overlayToggle" type="checkbox" checked> AI overlay</label>
+        <button id="resetView" type="button" class="btn ghost">Fit</button>
+        <div class="flexend"></div><button id="analyzeBtn" type="button" class="btn primary"><svg><use href="#i-play"></use></svg> Analyze image</button>
+        <button id="imageExport" type="button" class="btn">Export PNG</button>
+      </div>
+      <div class="viewer" id="viewer"><canvas id="viewCanvas" aria-label="Gross specimen image canvas"></canvas><div id="canvasEmpty" class="canvas-empty">Open a specimen from the image library to begin.</div>
+       <div class="viewer-badge" id="viewerBadge">No image selected</div><div class="viewport-pills"><button id="zoomOut" aria-label="Zoom out">−</button><button id="zoomPct" title="Fit image">Fit</button><button id="zoomIn" aria-label="Zoom in">+</button></div></div>
+      <div class="analyze-band"><div class="status-list"><span class="stat"><i class="pip" id="statusDot"></i><b id="qcStatus">QC not run</b></span><span class="stat">Annotations <b id="annotCount">0</b></span><span class="stat">AI findings <b id="findCount">—</b></span></div>
+        <span class="muted" id="imageInfo" style="font-size:11px">No image loaded</span></div>
+      <div class="split-results">
+        <section class="panel flat"><div class="panel-head"><h2>AI findings</h2><span id="analysisState" class="case-pill">Awaiting analysis</span></div><div id="findings" class="panel-body"><div class="empty-data">Run analysis to see visible-feature suggestions and review controls.</div></div></section>
+        <section class="panel flat"><div class="panel-head"><h2>Image quality &amp; review cues</h2><span id="qcBadge" class="case-pill">Not assessed</span></div><div class="panel-body"><div id="qcMetrics" class="muted" style="font-size:12px">The quality screen checks resolution, light clipping, and sharpness. Review any flags before proceeding.</div><div id="qcTags" class="qc-tags"></div><div id="anatomyCues"></div></div></section>
+      </div>
+      <p class="disclaimer" id="analysisFoot">AI suggestions and colors are preliminary research aids. A gross photograph cannot independently establish microscopic diagnosis or cancer stage. Human review remains required.</p>
+    </div>
+  </section>
+  <section id="page-cases" class="page">
+    <div class="page-title"><div><div class="eyebrow">WORK QUEUE</div><h2>Cases</h2><p>Switch between public image samples and your temporary synthetic case.</p></div><button id="newCase" type="button" class="btn">New synthetic case</button></div>
+    <div class="panel flat"><div class="panel-head"><h2>Case queue</h2><span id="queueCount" class="case-pill"></span></div><div id="caseQueue"></div></div>
+  </section>
+  <section id="page-capture" class="page">
+    <div class="page-title"><div><div class="eyebrow">SPECIMEN INTAKE</div><h2>Capture &amp; identification</h2><p>Demo workflow for accession lookup, camera imaging, and hands-free notes.</p></div><button id="captureToAnalyze" type="button" class="btn primary">Go to analysis</button></div>
+    <div class="two-col">
+      <section class="panel">
+        <div class="section-head"><h2>Case identification</h2><span class="case-pill">Synthetic IDs only</span></div>
+        <div class="field"><label for="accessionInput">Research accession</label><input id="accessionInput" autocomplete="off" spellcheck="false" placeholder="DEMO-0001" maxlength="40"></div>
+        <div class="flex"><button id="syntheticCaseBtn" class="btn" type="button">Populate demo case</button><button id="barcodeBtn" class="btn" type="button">Scan demo barcode</button></div>
+        <p class="disclaimer" id="barcodeResult">Barcode detection runs in the browser if supported. Real patient labels and identifiers are not accepted by this public prototype.</p>
+        <hr style="border:0;border-top:1px solid var(--line);margin:22px 0">
+        <div class="section-head"><h2>Grossing notes</h2><button id="dictateNotes" class="btn small" type="button"><svg><use href="#i-mic"></use></svg> Dictate</button></div>
+        <div class="field"><label for="captureNotes">Visible observations (editable)</label><textarea id="captureNotes" rows="4" placeholder="Enter observable features, specimen orientation, image details…"></textarea></div>
+        <p class="disclaimer" id="speechNotice">Speech recognition is optional and browser-dependent. Some browsers process audio using a remote speech service.</p>
+      </section>
+      <section class="panel">
+        <div class="section-head"><h2>Camera capture</h2><span class="case-pill">Local browser preview</span></div>
+        <div class="preview" id="cameraPreview"><div id="cameraInstruction" class="instruction">Select a camera to preview the workstation capture workflow.<br>Camera access remains under browser permission controls.</div><video id="cameraVideo" autoplay muted playsinline hidden></video></div>
+        <div class="capture-controls"><button id="startCamera" class="btn" type="button">Select camera</button><button id="snapPhoto" class="btn primary" type="button" disabled>Capture image</button><button id="stopCamera" class="btn" type="button" disabled>Stop</button></div>
+        <label class="checkrow"><input id="publicConsent" type="checkbox"> <span>I confirm this is a public, synthetic, or explicitly authorized de-identified research image.<small>Required before uploading an image to the external AI endpoint.</small></span></label>
+      </section>
+    </div>
+  </section>
+  <section id="page-review" class="page">
+    <div class="page-title"><div><div class="eyebrow">ANNOTATION REVIEW</div><h2>Case review &amp; evidence</h2><p>PA verifies selected regions, required anatomy, measurements, and the image before sign-off.</p></div><button id="exportReview" type="button" class="btn primary">Export review JSON</button></div>
+    <div class="two-col">
+      <section class="panel">
+        <div class="section-head"><h2>Specimen-specific checks</h2><span id="reviewOrgan" class="case-pill">General</span></div>
+        <div id="reviewChecklist" class="review-checklist"></div>
+        <div class="notice warn" style="margin-top:14px">These are review prompts based on published reference resources. They do not determine stage or replace your institution's SOP.</div>
+      </section>
+      <section class="panel">
+        <div class="section-head"><h2>Documentation</h2><span class="case-pill" id="reviewDecisionBadge">Pending</span></div>
+        <div class="field"><label for="reviewerName">Reviewer label (research only)</label><input id="reviewerName" placeholder="PA reviewer / initials"></div>
+        <div class="field"><label for="reviewNote">Review observations</label><textarea id="reviewNote" rows="5" placeholder="What was confirmed, corrected, or could not be assessed?"></textarea></div>
+        <div class="flex"><button class="btn" type="button" data-case-decision="Accepted">Accept</button><button class="btn" type="button" data-case-decision="Edited">Edited</button><button class="btn warn" type="button" data-case-decision="Rejected">Reject</button></div>
+        <div style="margin-top:19px" class="field"><label for="draftGross">Editable draft description</label><textarea id="draftGross" rows="6" placeholder="Generated from source metadata and reviewed observations only."></textarea></div>
+        <div class="flex"><button id="draftGrossBtn" class="btn" type="button">Build draft from verified data</button><button id="exportDraft" class="btn" type="button">Export TXT</button></div>
+        <p class="disclaimer">Review information is kept in this browser session until you export it. No central case database, LIS/Epic connection, or hospital audit trail is active.</p>
+      </section>
+    </div>
+  </section>
+  <section id="page-guidance" class="page">
+    <div class="page-title"><div><div class="eyebrow">SOURCE-BASED REFERENCE</div><h2>Grossing guidance</h2><p>Search the draft research library and open supporting external references.</p></div></div>
+    <div class="searchrow"><input id="guideQuery" placeholder="Search guidance, e.g. renal sinus or image QC"></div>
+    <div class="notice" style="margin:15px 0">LTU research drafts, not hospital-approved SOPs. Check the current <a href="https://www.cap.org/protocols-and-guidelines/cancer-protocols/current-cancer-protocols/" target="_blank" rel="noopener noreferrer">CAP cancer protocols</a> and your local approved procedures for any actual case.</div><div id="guidesList"></div>
+  </section>
+  <section id="page-library" class="page">
+    <div class="page-title"><div><div class="eyebrow">PUBLIC REFERENCE IMAGES</div><h2>Specimen library</h2><p>Gross specimens from attributed collections. Select an image to analyze and review.</p></div><button id="libraryImport" type="button" class="btn">Import own image</button></div>
+    <div class="searchrow"><input id="libraryQuery" placeholder="Search organ or condition"><select id="organFilter"><option value="">All organs</option></select></div>
+    <div id="libraryGrid" class="gallery"></div><p class="disclaimer">Source names and diagnosis labels are metadata, not predictions. Reuse and training permissions vary by image. Individual patient cases, paired masks and validated ground-truth annotations are not supplied by this gallery.</p>
+  </section>
+  <section id="page-models" class="page">
+    <div class="page-title"><div><div class="eyebrow">MODEL ROUTING &amp; DEPLOYMENT</div><h2>AI services</h2><p>Separate the working browser demo from the model-training and Capture DX integration work.</p></div></div>
+    <div class="two-col">
+      <section class="panel"><div class="section-head"><h2>Available now</h2><span class="case-pill" id="modelHealth">Checking</span></div>
+      <div class="kv"><dt>Vision service</dt><dd id="activeModel">Detecting…</dd><dt>Segmentation</dt><dd>Research foreground heuristic · model ROI suggestions</dd><dt>Clinical validation</dt><dd>Not established</dd></div>
+      <button id="testModel" class="btn" type="button">Check configuration</button><p class="disclaimer">Current default: Cloudflare-hosted Mistral vision. Daily free-model capacity is limited; if exhausted, use local QC and reviewer tools. Configuration checks do not send a test image.</p>
+      <p class="disclaimer">Public images sent to the hosted model are processed by the external AI provider. Do not use identifiable clinical images on this deployment.</p></section>
+      <section class="panel"><div class="section-head"><h2>Mopec integration roadmap</h2><span class="case-pill">Awaiting access</span></div>
+       <div class="ref-item"><h3>Model evaluation · Mistral / MiniMax / Kimi</h3><p>Cloudflare-hosted Mistral Small 3.1 is active for public research image review and Clippy. MiniMax M3.1 Flash and Kimi K3.1 Pro remain optional owner-managed alternatives that need private API credentials. Compare anatomy accuracy, region localization, citations, latency and cost on the same PA-reviewed cases. <a href="https://github.com/bellafoofa/mopec-gross-copilot/blob/main/CLIPPY_MODEL_SETUP.md" target="_blank" rel="noopener noreferrer">Model setup &amp; testing ↗</a></p></div>
+       <div class="ref-item"><h3>DGX Spark / VPN training</h3><p>Prepare reproducible case manifests, masks and held-out tests locally. Remote training requires Mopec's VPN, dataset permissions and cluster access.</p></div>
+       <div class="ref-item"><h3>Capture DX extension handoff</h3><p>Export the image-QC, analysis and reviewer decisions in a versioned JSON payload. No live API connection is claimed before LTU Pathologize credentials and schemas are supplied.</p></div>
+       <div class="ref-item"><h3>Offline / hospital deployment</h3><p>Future work requires local inference, workstation authentication, storage controls and sponsor-approved data flows. Browser speech transcription may require external services.</p></div>
+      </section>
+    </div>
+    <section class="panel" style="margin-top:18px;max-width:1000px">
+      <div class="section-head"><h2>PA usability walkthrough</h2><span class="case-pill">Local measurement tool</span></div>
+      <p class="muted" style="font-size:12px">Record time and button interactions for one public/synthetic training task. Compare manual and AI-assisted workflows using the same task definition.</p>
+      <div class="searchrow" style="margin:13px 0"><input id="studyTask" placeholder="Task, e.g. review candidate regions"><select id="studyMode"><option value="manual">Manual workflow</option><option value="ai_assisted">AI-assisted workflow</option></select></div>
+      <div class="flex"><button id="studyStart" class="btn primary" type="button">Start task</button><button id="studyStop" class="btn" type="button" disabled>Stop</button><span class="case-pill" id="studyStatus">Not running</span><span class="muted" id="studyMetrics" style="font-size:11px">—</span></div>
+      <div class="field" style="margin-top:14px"><label for="studyNotes">Observed friction / use errors</label><textarea id="studyNotes" rows="2" placeholder="Missed controls, extra clicks, PA feedback, recovery steps…"></textarea></div>
+      <div class="flex"><button id="studyError" class="btn small" type="button" disabled>Add use error</button><button id="studyExport" class="btn small" type="button" disabled>Export study JSON</button></div>
+      <p class="disclaimer">No video, voice, patient details or analytics leave the browser through this recorder. This does not replace IRB/institutional approval when required for formal usability studies.</p>
+    </section>
+  </section>
+</div>
+<aside id="assistant" class="assistant collapsed" aria-label="Clippy assistant">
+  <div class="ai-head"><span class="clippy-avatar"><svg viewBox="0 0 36 44" fill="none" stroke="currentColor" stroke-width="3.3" stroke-linecap="round" aria-hidden="true"><path d="M26 12v18c0 7-5 11-11 11C8 41 4 36 4 28V14C4 7 10 3 17 3c8 0 13 5 13 14v12c0 6-4 9-9 9-6 0-9-4-9-10V18c0-4 2-7 6-7s6 2 6 7v10"/><circle cx="17" cy="19" r="1.2" stroke="none" fill="currentColor"/><circle cx="26" cy="19" r="1.2" stroke="none" fill="currentColor"/></svg></span><div class="info"><strong>Clippy</strong><small id="clippyConnection">Connecting…</small></div><button id="chatClose" aria-label="Close Clippy">×</button></div>
+  <div class="chat-body" id="chatMessages">
+    <div class="chat-welcome"><strong>Grossing workflow assistant</strong>Ask about the active image, visible features, a review checklist, or reference guidance. Answers cite available source passages when applicable.</div>
+    <div class="chips" id="chatChips"><button data-question="Describe the visible morphology of this specimen, keeping source labels separate from findings.">Describe image</button><button data-question="What must the PA verify in this image before final review?">Review checks</button><button data-question="Find relevant grossing guidance for this organ with sources.">Find guidance</button></div>
+  </div>
+  <form class="chat-bottom" id="chatForm"><label for="chatInput" class="sr-only">Question to Clippy</label><textarea id="chatInput" maxlength="650" rows="3" placeholder="Ask about the current specimen…"></textarea><div class="footer"><small id="chatFooter">Enter to send · Shift+Enter for newline</small><div class="flex" style="gap:5px"><button id="dictateChat" type="button" class="mic" title="Dictate chat question" aria-label="Dictate chat question"><svg style="width:16px;height:16px"><use href="#i-mic"></use></svg></button><button id="sendChat" type="submit" class="btn primary">Send</button></div></div></form>
+</aside>
+</div>
+</div>
+<input id="filePicker" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+<div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+<script>
+(function(){
+'use strict';
+function init(){
+ const b=document.body;if(b.classList.contains('classic-v20'))return;b.classList.add('classic-v20');
+ const q=s=>document.querySelector(s), by=s=>document.getElementById(s);
+ let compact=true;try{compact=localStorage.getItem('classic-v20-compact')!=='false'}catch(e){}
+ const nav=q('.nav');
+ if(nav){
+  const ref=document.createElement('details');ref.className='classic-navmore';ref.id='classicNavMore';
+  const title=document.createElement('summary');title.textContent='Reference';
+  const panel=document.createElement('div');panel.className='classic-navmore-buttons';
+  ['guidance','library','models'].forEach(name=>{const x=nav.querySelector('[data-nav="'+name+'"]');if(x){panel.append(x);x.addEventListener('click',()=>ref.open=false)}});
+  ref.append(title,panel);nav.insertBefore(ref,nav.querySelector('.nav-foot'));
+  nav.querySelectorAll('h3').forEach((x,i)=>{if(i)x.hidden=true});
+ }
+ const row=q('#page-analysis .toolrow');
+ if(row){
+  const names={move:'Pan',brush:'Mark',measure:'Measure'};
+  row.querySelectorAll('button[data-tool]').forEach(x=>{if(names[x.dataset.tool])x.textContent=names[x.dataset.tool]});
+  const more=document.createElement('details');more.id='classicMoreTools';more.className='classic-more';
+  const caption=document.createElement('summary');caption.textContent='More';
+  const panel=document.createElement('div');panel.className='classic-more-items';
+  ['[data-tool="erase"]','#resetView','#imageExport','#overlayToggle'].forEach(sel=>{let e=row.querySelector(sel);if(e){if(e.id==='overlayToggle')e=e.closest('label')||e;panel.append(e)}});
+  more.append(caption,panel);
+  const primary=by('analyzeBtn');primary?row.insertBefore(more,primary):row.append(more);
+  row.querySelectorAll('.separator').forEach(x=>x.hidden=true);
+  document.addEventListener('pointerdown',e=>{if(more.open&&!more.contains(e.target))more.open=false;const n=by('classicNavMore');if(n?.open&&!n.contains(e.target))n.open=false});
+ }
+ const old=q('#page-analysis .split-results');let results;
+ if(old){results=document.createElement('details');results.className='classic-results';results.id='classicResults';
+ const label=document.createElement('summary');label.innerHTML='<span>Findings &amp; image quality</span><span class="classic-results-hint" id="classicResultsHint">Open details</span>';
+ old.parentNode.insertBefore(results,old);results.append(label,old);}
+ const mode=document.createElement('button');mode.type='button';mode.id='classicMode';mode.className='btn v20-mode';
+ const top=q('.top-actions');if(top){
+  top.insertBefore(mode,by('themeBtn'));
+  const badge=document.createElement('span');badge.className='v20-scope';badge.textContent='RESEARCH · NOT FOR DIAGNOSIS';top.insertBefore(badge,by('modelStatus'));
+ }
+ function apply(){b.classList.toggle('classic-compact',compact);mode.textContent=compact?'Full tools':'Compact view';mode.setAttribute('aria-pressed',String(!compact));if(results)results.open=!compact;try{localStorage.setItem('classic-v20-compact',String(compact))}catch(e){};window.Mopec?.resizeCanvas?.()}
+ mode.addEventListener('click',()=>{compact=!compact;apply()});apply();
+ function refresh(){const hint=by('classicResultsHint');if(hint)hint.textContent=(by('findCount')?.textContent?.trim()||'—')+' proposed · '+(by('qcStatus')?.textContent?.trim()||'QC pending')}
+ const observer=new MutationObserver(refresh);['findCount','qcStatus'].forEach(id=>{const e=by(id);if(e)observer.observe(e,{subtree:true,childList:true,characterData:true})});refresh();
+ window.addEventListener('mopec:analysis-complete',()=>{if(results){results.open=true;results.scrollIntoView({block:'nearest'})}refresh()});
+ by('v14LocalQC')?.addEventListener('click',()=>{if(results)results.open=true});
+ document.addEventListener('keydown',e=>{if(!e.altKey||e.ctrlKey||e.metaKey||e.repeat||['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName))return;const page={'1':'cases','2':'capture','3':'analysis','4':'review'}[e.key];if(page){e.preventDefault();q('[data-nav="'+page+'"]')?.click()}});
+ window.addEventListener('resize',()=>window.Mopec?.resizeCanvas?.());
+ document.title='Mopec · Capture & Analysis · Classic v20';
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
+})();
+</script></body></html>
