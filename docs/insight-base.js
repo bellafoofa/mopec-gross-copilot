@@ -4,7 +4,7 @@
 const $=id=>document.getElementById(id);
 const edits=[],redoes=[];
 let editImage=null;
-function snapshot(withMask=false){const fields=['drawing','measuring','measurements','manual','regions','selected','replacingId','mmPerPixel','scaleVerified'];const data={};for(const f of fields)data[f]=state[f]===undefined?null:JSON.parse(JSON.stringify(state[f]));return {data,analysisKey:state.analysisKey,mask:withMask?window.MopecInsightBridge?.snapshotMask?.():undefined,withMask};}
+function snapshot(withMask=false){const fields=['drawing','measuring','measurements','manual','regions','selected','replacingId','mmPerPixel','scaleVerified','calibrationRecord'];const data={};for(const f of fields)data[f]=state[f]===undefined?null:JSON.parse(JSON.stringify(state[f]));return {data,analysisKey:state.analysisKey,mask:withMask?window.MopecInsightBridge?.snapshotMask?.():undefined,withMask};}
 function rememberEdit(withMask=false){if(!state.image)return;if(editImage!==state.image){edits.length=redoes.length=0;editImage=state.image;}edits.push(snapshot(withMask));if(edits.length>14)edits.shift();while(edits.filter(x=>x.withMask).length>5)edits.splice(0,edits.findIndex(x=>x.withMask)+1);redoes.length=0;}
 function restoreEdit(entry){const data={...entry.data};if(entry.analysisKey!==state.analysisKey)data.regions=[...data.regions.filter(x=>x.source==='Manual'),...state.regions.filter(x=>x.source!=='Manual')];Object.assign(state,data);if(entry.withMask)window.MopecInsightBridge?.restoreMask?.(entry.mask);renderResults();draw();window.MopecInsightBridge?.refreshOverlay?.();}
 function redo(){if(!redoes.length){toast('Nothing to redo.');return;}const entry=redoes.pop();edits.push(snapshot(entry.withMask));restoreEdit(entry);toast('Edit restored.');}
@@ -37,6 +37,7 @@ function closeDialog(){$('dialog').close();}
 function hideMenu(){$('moreMenu').hidden=true;$('moreBtn').setAttribute('aria-expanded','false');}
 function setPanel(kind){
  state.activePanel=kind;
+ if(kind==='results'||kind==='chat')window.MopecInsightBridge?.highlightPanel?.(kind);
  if(kind==='tools'&&window.MopecInsightBridge?.showLastTool)window.MopecInsightBridge.showLastTool();
  $('inspector').hidden=kind!=='tools';
  $('sidePanel').hidden=!kind;
@@ -55,6 +56,7 @@ function setPanel(kind){
 function openResults(){setPanel('results');renderResults();}
 function analysisCurrent(){return !!state.analysis&&state.analysisKey===state.entry?.id+'|'+state.modelMode+'|'+JSON.stringify(state.useProcessedForAI?state.viewAdjustment:null);}
 function resetCase(){
+ state.regionContextId=null;state.grossDoc=null;state.calibrationRecord=null;state.calibrating=false;state.calibrationPoints=[];$('regionContext').hidden=true;
  state.isolateBox=false;$('isolateBox').checked=false;$('showBoxLabels').checked=state.layerOptions?.labels!==false;$('compareReference').hidden=true;state.analysisLatencyMs=null;state.analysisTiming=null;$('analysisClock').hidden=true;
  if(state.request)state.request.abort();
  if(state.chatRequest)state.chatRequest.abort();
@@ -117,7 +119,7 @@ async function openSelected(){
   await loadImage('/api/specimen?id='+encodeURIComponent(item.id),{...item,kind:'catalog'});
  }catch(e){setStatus('Cannot open public image');toast(e.message);}
 }
-function hasUnsaved(){return state.manual.length>0||state.regions.length>0||state.drawing.length>0||!!state.qcDecision||!!state.humanClassification||!!window.MopecInsightBridge?.hasMask?.()||state.chatHistory.length>0||state.measurements.length>0;}
+function hasUnsaved(){return !!state.grossDoc|| state.manual.length>0||state.regions.length>0||state.drawing.length>0||!!state.qcDecision||!!state.humanClassification||!!window.MopecInsightBridge?.hasMask?.()||state.chatHistory.length>0||state.measurements.length>0;}
 function openFileChooser(){$('fileInput').click();}
 async function importImage(file){
  if(!file)return;
@@ -184,7 +186,7 @@ function draw(){
   if(r.source==='AI'&&!analysisCurrent())continue;
   const x=geometry.x+r.box[0]/1000*geometry.width,y=geometry.y+r.box[1]/1000*geometry.height;
   const width=r.box[2]/1000*geometry.width,height=r.box[3]/1000*geometry.height;
-  ctx.save();ctx.strokeStyle=r.status==='Accepted'?'#83e5c8':'#f0cd78';ctx.lineWidth=state.selected===r.id?3:2;
+  ctx.save();ctx.strokeStyle=r.status==='Accepted'?'#83e5c8':'#f0cd78';ctx.lineWidth=state.selected===r.id?3:1.5;ctx.globalAlpha=state.selected&&state.selected!==r.id ? .62 : 1;
   ctx.setLineDash(r.status==='Accepted'?[]:[7,5]);ctx.strokeRect(x,y,width,height);ctx.setLineDash([]);
   if(state.layerOptions?.labels!==false&&x+width>0&&y+height>0&&x<w&&y<h)labels.push({r,x,y,width,height});
   if(state.selected===r.id&&state.tool==='select'){ctx.fillStyle='#fff';ctx.strokeStyle='#365e70';for(const [a,z] of [[x,y],[x+width,y],[x,y+height],[x+width,y+height]]){ctx.fillRect(a-4,z-4,8,8);ctx.strokeRect(a-4,z-4,8,8);}}ctx.restore();
@@ -192,7 +194,7 @@ function draw(){
  // Render labels after the boxes, clipped to the viewer and prioritized by selection.
  const occupied=[];ctx.save();ctx.font='600 12px "Segoe UI",sans-serif';ctx.textBaseline='middle';
  labels.sort((a,b)=>Number(b.r.id===state.selected)-Number(a.r.id===state.selected));
- for(const a of labels){const {r,x,y,width,height}=a;const idx=state.regions.filter(v=>v.status!=='Superseded').indexOf(r)+1;const prefix=(r.source==='AI'?'AI ':'Manual ')+idx+' · ';const text=fitLabel(prefix+r.label,Math.max(25,Math.min(230,w-24)),s=>ctx.measureText(s).width);const tw=ctx.measureText(text).width+16,th=24;if(tw>w-8)continue;const xx=Math.max(4,Math.min(w-tw-4,x));const options=[y-th-3,y+3,y+height+3,y+height-th-3].map(v=>Math.max(4,Math.min(h-th-4,v)));const yy=options.find(v=>!occupied.some(o=>xx<o.x+o.w&&xx+tw>o.x&&v<o.y+o.h&&v+th>o.y));if(yy===undefined)continue;occupied.push({x:xx,y:yy,w:tw,h:th});ctx.fillStyle='#17252deb';ctx.fillRect(xx,yy,tw,th);ctx.fillStyle=r.status==='Accepted'?'#83e5c8':'#f0cd78';ctx.fillRect(xx,yy,3,th);ctx.fillStyle='#fff';ctx.fillText(text,xx+9,yy+th/2);}
+ for(const a of labels){const {r,x,y,width,height}=a;const idx=state.regions.filter(v=>v.status!=='Superseded').indexOf(r)+1;const prefix=(r.source==='AI'?'AI ':'M ')+idx;const text=fitLabel(($('allLabels').checked||state.selected===r.id)?prefix+' · '+r.label:prefix,Math.max(25,Math.min(230,w-24)),s=>ctx.measureText(s).width);const tw=ctx.measureText(text).width+16,th=24;if(tw>w-8)continue;const xx=Math.max(4,Math.min(w-tw-4,x));const options=[y-th-3,y+3,y+height+3,y+height-th-3].map(v=>Math.max(4,Math.min(h-th-4,v)));const yy=options.find(v=>!occupied.some(o=>xx<o.x+o.w&&xx+tw>o.x&&v<o.y+o.h&&v+th>o.y));if(yy===undefined)continue;occupied.push({x:xx,y:yy,w:tw,h:th});ctx.fillStyle='#17252deb';ctx.fillRect(xx,yy,tw,th);ctx.fillStyle=r.status==='Accepted'?'#83e5c8':'#f0cd78';ctx.fillRect(xx,yy,3,th);ctx.fillStyle='#fff';ctx.fillText(text,xx+9,yy+th/2);}
  ctx.restore();
  const polygon=(points,color,dashed)=>{
   if(!points.length)return;ctx.save();ctx.lineWidth=2.5;ctx.strokeStyle=color;ctx.fillStyle=color+'24';ctx.setLineDash(dashed?[6,5]:[]);
@@ -207,7 +209,7 @@ function draw(){
   ctx.strokeStyle='#fff0ad';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
   ctx.fillStyle='#fff';ctx.font='13px "Segoe UI",sans-serif';ctx.fillText(labelMeasure(m),b.x+7,b.y-9);
  }
- if(state.measuring.length===1){const a=display(state.measuring[0].x,state.measuring[0].y);
+ if((state.calibrating?state.calibrationPoints:state.measuring).length===1){const p=(state.calibrating?state.calibrationPoints:state.measuring)[0];const a=display(p.x,p.y);
   ctx.strokeStyle='#fff0ad';ctx.beginPath();ctx.arc(a.x,a.y,5,0,2*Math.PI);ctx.stroke();}
  $('zoomLabel').textContent=Math.round(state.zoom*100)+'%';
 }
@@ -222,6 +224,7 @@ function point(e){
 }
 function setTool(tool){
  state.tool=tool;
+ if(tool!=='measure'){state.calibrating=false;state.calibrationPoints=[];}
  if($('drawPicker'))$('drawPicker').value=['polygon','brush','erase','detect','wand'].includes(tool)?tool:'';
  canvas.style.cursor=tool==='select'?'default':tool==='move'?'grab':'crosshair';
  $('calibrateBtn').hidden=tool!=='measure';
@@ -260,6 +263,7 @@ canvas.addEventListener('pointerdown',e=>{
  if(!p.within)return;
  if(state.tool==='polygon'){rememberEdit();state.drawing.push(p);setTool('polygon');}
  if(state.tool==='measure'){
+  if(state.calibrating){state.calibrationPoints.push(p);if(state.calibrationPoints.length===2){const [a,z]=state.calibrationPoints;state.calibrating=false;state.calibrationPoints=[];finishCalibration(a,z);}else setStatus('Select the second ruler mark');draw();return;}
   rememberEdit();state.measuring.push(p);
   if(state.measuring.length===2){
    state.measurements.push({a:state.measuring[0],b:state.measuring[1]});state.measuring=[];
@@ -283,11 +287,12 @@ canvas.addEventListener('dblclick',e=>{if(state.tool==='polygon'){e.preventDefau
 canvas.addEventListener('wheel',e=>{if(!state.image)return;e.preventDefault();zoomBy(e.deltaY>0?.9:1.1);},{passive:false});
 document.addEventListener('keydown',e=>{
  if($('dialog').open)return;
- if(e.key==='Escape'){if(state.activePanel){setPanel(null);return;}if(state.drawing.length){state.drawing=[];setTool('move');}}
+ if(e.key==='Escape'){if(state.calibrating){state.calibrating=false;state.calibrationPoints=[];draw();setStatus('Calibration cancelled');return;}if(state.activePanel){setPanel(null);return;}if(state.drawing.length){state.drawing=[];setTool('move');}}
  if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))return;
  if(e.key==='Enter'&&state.tool==='polygon'){e.preventDefault();finishOutline();}
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo();}
  if(e.key.toLowerCase()==='f'&&state.image)fit();
+ if(state.image&&!e.ctrlKey&&!e.metaKey&&!e.altKey){const k=e.key.toLowerCase();const selectors={v:'[data-tool=select]',h:'[data-tool=move]',b:'[data-ext-tool=detect]',p:'[data-tool=polygon]',m:'[data-tool=measure]'};if(selectors[k]){e.preventDefault();document.querySelector(selectors[k])?.click();}}
 });
 function encodeImage(maxDim=700){
  if(!state.image)return null;
@@ -296,6 +301,7 @@ function encodeImage(maxDim=700){
  const x=c.getContext('2d');if(state.useProcessedForAI){const v=state.viewAdjustment;x.filter=`brightness(${100+v.brightness}%) contrast(${v.contrast}%) saturate(${v.saturation}%)`;}x.drawImage(state.image,0,0,c.width,c.height);
  return c.toDataURL('image/jpeg',.73);
 }
+function encodeRegion(box){const [x,y,w,h]=box.map(v=>v/1000);const left=Math.max(0,x-w*.1),top=Math.max(0,y-h*.1),right=Math.min(1,x+w*1.1),bottom=Math.min(1,y+h*1.1);const sw=(right-left)*state.naturalWidth,sh=(bottom-top)*state.naturalHeight;const f=Math.min(1,1000/Math.max(sw,sh));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(sw*f));c.height=Math.max(1,Math.round(sh*f));c.getContext('2d').drawImage(state.image,left*state.naturalWidth,top*state.naturalHeight,sw,sh,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.83);}
 function analyze({force=false}={}){
  permissionThen(async()=>{
  const startedAt=performance.now();
@@ -307,7 +313,7 @@ function analyze({force=false}={}){
  const ctrl=new AbortController();state.request=ctrl;
  const timeout=setTimeout(()=>ctrl.abort('timeout'),55000);const clock=$('analysisClock');clock.hidden=false;clock.textContent='Preparing image';let phase='Waiting for model';const tick=setInterval(()=>{if(state.request===ctrl)clock.textContent=phase+' · '+((performance.now()-startedAt)/1000).toFixed(1)+' s';},250);
  try{
-  const image=encodeImage(state.modelMode==='detailed'?740:620);
+  const image=encodeImage(state.modelMode==='detailed'?1100:800);
   if(!image)throw Error('Could not prepare image');const encodedAt=performance.now();
   let res=await fetch(state.modelMode==='scout'?'/api/insight/vision':state.modelMode==='quick'?'/api/focus/vision-fast':'/api/focus/vision',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({image,source:'Gross specimen photograph; identify visible features independently'}),
@@ -389,7 +395,7 @@ function renderResults(){
 
  }
  $('compareReference').hidden=!analysisCurrent();$('rerunAnalysis').hidden=!state.analysis;
- const list=$('regionsList'),items=[...state.regions,...state.manual].filter(r=>r.status!=='Superseded').sort((a,b)=>Number(b.status==='Pending')-Number(a.status==='Pending'));
+ const list=$('regionsList'),items=currentFindings();const active=items.filter(r=>r.status!=='Rejected'&&(r.source!=='AI'||analysisCurrent()));if(!active.some(r=>r.id===state.selected))state.selected=active[0]?.id||null;const at=active.findIndex(r=>r.id===state.selected);$('findingPosition').textContent=at>=0?(at+1)+' / '+active.length+' findings':'0 findings';$('previousFinding').disabled=at<=0;$('nextFinding').disabled=at<0||at>=active.length-1;
  if(!items.length){list.innerHTML='<p class="muted">'+(state.analysis?'No structured regions proposed. Use Outline to mark a visible structure.':'No regions yet. Draw an outline or request preliminary AI suggestions.')+'</p>';return;}
  list.innerHTML='';
  for(const item of items){
@@ -397,16 +403,20 @@ function renderResults(){
   const wide=item.box&&item.box[2]*item.box[3]>=650000;el.innerHTML='<div class="region-top"><button class="region-title text-button" data-action="select" type="button">'+escapeHtml(item.box?((item.source==='AI'?'AI ':'Manual ')+(state.regions.filter(v=>v.status!=='Superseded').indexOf(item)+1)+' · '+item.label):item.label)+'</button><span class="region-status">'+escapeHtml(item.status)+'</span></div>'+
     '<p>'+(item.source==='AI'?'AI proposal · '+escapeHtml(item.rationale||'Review the image')+(wide?' · Broad region; inspect localization.':''):
     item.source==='Manual'?'User-drawn detection box · '+escapeHtml(item.rationale||'Review coordinates'):'Human-drawn outline · independent reference not established')+'</p>'+
-    '<div class="region-actions"><button data-action="locate" hidden>Locate</button><button data-action="accept">Accept</button><button data-action="edit">'+(item.box?'Edit box':'Rename')+'</button><button data-action="rename">Rename</button><button data-action="reject">Reject</button></div>';
+    '<div class="region-actions"><button data-action="locate" hidden>Locate</button><button data-action="accept">Accept</button><button data-action="edit">'+(item.box?'Edit box':'Rename')+'</button><button data-action="rename">Rename</button><button data-action="reject">Reject</button><button data-action="ask">Ask Insight</button></div>';
   if(item.source==='AI'&&!analysisCurrent())el.querySelectorAll('button').forEach(btn=>btn.disabled=true);
   el.querySelector('[data-action=select]').onclick=()=>el.querySelector('[data-action=locate]').click();el.querySelector('[data-action=locate]').onclick=()=>{state.selected=item.id;if(item.box){document.querySelector('[data-tool=select]').click();}draw();renderResults();};
   el.querySelector('[data-action=accept]').onclick=()=>reviewRegion(item.id,'Accepted');
   el.querySelector('[data-action=edit]').onclick=()=>{if(item.box){state.selected=item.id;document.querySelector('[data-tool=select]').click();draw();renderResults();toast('Drag the box or its corner handles.');}else reviewRegion(item.id,'Edited');};
   el.querySelector('[data-action=rename]').hidden=!item.box||state.selected!==item.id;el.querySelector('[data-action=rename]').onclick=()=>reviewRegion(item.id,'Edited');
   el.querySelector('[data-action=reject]').onclick=()=>reviewRegion(item.id,'Rejected');
+  el.querySelector('[data-action=ask]').hidden=!item.box||item.status==='Rejected';el.querySelector('[data-action=ask]').onclick=()=>{state.regionContextId=item.id;state.selected=item.id;$('regionContext').hidden=false;$('regionContext').textContent='Region: '+item.label+' ×';$('includeImage').checked=true;setPanel('chat');$('chatInput').focus();};
+  el.querySelector('.region-actions').hidden=state.selected!==item.id; if(state.selected!==item.id)el.querySelector('p').hidden=true;
   list.append(el);
  }
 }
+function currentFindings(){return [...state.regions,...state.manual].filter(r=>r.status!=='Superseded').sort((a,b)=>Number(b.status==='Pending'||b.status==='Edited')-Number(a.status==='Pending'||a.status==='Edited'));}
+function stepFinding(delta){const a=currentFindings().filter(r=>r.status!=='Rejected'&&(r.source!=='AI'||analysisCurrent()));const i=a.findIndex(r=>r.id===state.selected);const n=a[i+delta];if(!n)return;state.selected=n.id;renderResults();draw();document.querySelector('.region.selected')?.scrollIntoView({block:'nearest'});}
 function appendInline(root,text){
  const parts=String(text).split(/(\*\*[^*]+\*\*)/g);
  for(const part of parts){
@@ -475,6 +485,7 @@ async function askClippy(event){
  const question=$('chatInput').value.trim();
  if(question.length<3){toast('Enter a question for Insight.');return;}
  const attach=$('includeImage').checked;
+ if(!attach)state.regionContextId=null;
  if(attach&&!state.image){toast('Open an image or turn off Include image.');return;}
  const submit=()=>send(question,attach);
  if(attach)permissionThen(submit);else submit();
@@ -494,8 +505,9 @@ async function send(question,attach){
  const waiting=document.createElement('div');waiting.className='message assistant';waiting.textContent='Reviewing your question…';$('chatMessages').append(waiting);
  const ctrl=new AbortController(),caseImage=state.image;state.chatRequest=ctrl;$('cancelChat').hidden=false;const timer=setTimeout(()=>ctrl.abort('timeout'),58000);
  try{
-  const payload={question,source:state.entry?.kind==='catalog'?'Source label (catalog, not model verification): '+String(state.entry.organ||'Unknown')+'; '+String(state.entry.name||''):'User-provided research photograph; no verified source identification',
-    image:attach?encodeImage(560):'',conversation:state.chatHistory.slice(-4).map(x=>({role:x.role,content:x.content})),
+  const target=attach?state.regions.find(r=>r.id===state.regionContextId&&r.status!=='Rejected'&&r.status!=='Superseded'&&(r.source!=='AI'||analysisCurrent())):null;
+  const payload={question,region_context:target?{box:target.box,label:target.label,status:target.status}:null,source:state.entry?.kind==='catalog'?'Source label (catalog, not model verification): '+String(state.entry.organ||'Unknown')+'; '+String(state.entry.name||''):'User-provided research photograph; no verified source identification',
+    image:attach?(target?encodeRegion(target.box):encodeImage(760)):'',conversation:state.chatHistory.slice(-4).map(x=>({role:x.role,content:x.content})),
     preliminary_analysis:attach&&analysisCurrent()?{organ:state.analysis.organ_hypothesis,morphology:state.analysis.morphology}:null};
   let response=await fetch(state.modelMode==='scout'?'/api/insight/ask':state.modelMode==='quick'?'/api/focus/ask-fast':'/api/focus/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:ctrl.signal});
   if(response.status===404)throw Error('Selected assistant model route unavailable. Choose another model or continue manually.');
@@ -533,7 +545,7 @@ function buildRecord(){
     license:entry.license||'Unverified',permission_attested:state.entry?.kind==='catalog'||state.localConsent,
     image_width:state.naturalWidth,image_height:state.naturalHeight,
     source_caption_is_not_model_ground_truth:true},
-  image_quality:state.qc||{status:'Not screened'},quality_screen_detail:state.insightQc||null,
+  gross_documentation_draft:state.grossDoc||null,image_quality:state.qc||{status:'Not screened'},quality_screen_detail:state.insightQc||null,
   vision_model:state.analysis?{model:state.analysis.model||'Unknown',status:state.analysis.status,latency_ms:state.analysisLatencyMs||null,timing_ms:state.analysisTiming||null,input_current:analysisCurrent(),
     morphology_unvalidated:state.analysis.morphology||null,
     no_calibrated_confidence_available:true}:null,
@@ -542,7 +554,7 @@ function buildRecord(){
     length_pixels:+Math.hypot(m.a.x-m.b.x,m.a.y-m.b.y).toFixed(3),
     length_mm_if_operator_calibrated:state.mmPerPixel?+(Math.hypot(m.a.x-m.b.x,m.a.y-m.b.y)*state.mmPerPixel).toFixed(3):null})),
   scale:{mm_per_pixel:state.mmPerPixel,operator_calibrated:state.scaleVerified,
-    calibration_is_not_machine_verified:true},
+    calibration_is_not_machine_verified:true,reference_segment:state.calibrationRecord||null},
   research_review:{status:state.reviewStatus,notes:state.reviewNotes,reviewer_credentials_verified:false},
   independent_reference_mask:state.refFile?{filename:state.refFile.name,dimensions:[state.refImage?.naturalWidth,state.refImage?.naturalHeight],
     operator_attested_reference:!!state.refImage,
@@ -556,6 +568,41 @@ function buildRecord(){
   disclaimer:'Research annotation record. No diagnostic, billing, or clinical-ground-truth status is established.'
  };
 }
+
+function reviewedObservations(){
+ return currentFindings().filter(r=>r.status==='Accepted'&&(r.source!=='AI'||analysisCurrent())).map(r=>r.label);
+}
+function defaultGrossText(){
+ const a=reviewedObservations();const m=state.measurements.map(labelMeasure);
+ return 'Reviewed image annotations: '+(a.length?a.join('; '):'None recorded')+'\nRecorded measurements: '+(m.length?m.join('; '):'None recorded')+'\nThis is a photograph-based working description; verify directly.';
+}
+function grossDialog(){
+ if(!state.image)return toast('Open a specimen first.');
+ const d=state.grossDoc||{};
+ const fields=[['part','Specimen part (demo ID)'],['procedure','Procedure'],['laterality','Laterality'],['orientation','Orientation / ink key'],['integrity','Specimen integrity'],['dimensions','Direct specimen dimensions'],['sections','Cassette / section log (operator-entered)']];
+ openDialog('Gross description · working draft','<p>Use only non-identifiable teaching data. No diagnosis, stage or sampling recommendation is generated.</p><div class="gross-fields">'+fields.map(([id,name])=>'<div class="field"><label for="gross_'+id+'">'+name+'</label><input id="gross_'+id+'" maxlength="300" placeholder="Not recorded"></div>').join('')+'</div><div class="field"><label for="grossText">Editable description</label><textarea id="grossText" rows="7" maxlength="4000"></textarea></div><p id="grossCount" class="subtext"></p><div class="action-row"><button id="refreshGross" class="button subtle">Refresh from reviewed findings</button><button id="copyGross" class="button subtle">Copy draft</button><button id="saveGross" class="button strong">Save draft</button></div>',()=>{
+  for(const [id] of fields)$('gross_'+id).value=d[id]||'';
+  $('grossText').value=d.text||defaultGrossText();
+  $('grossCount').textContent=reviewedObservations().length+' accepted annotations (not a verified count of biological structures).';
+  const capture=()=>{const v={status:'UNFINALIZED_OPERATOR_DRAFT',text:$('grossText').value,accepted_annotations:reviewedObservations(),updated_at:new Date().toISOString()};for(const [id] of fields)v[id]=$('gross_'+id).value;return v;};
+  const save=()=>state.grossDoc=capture();
+  for(const [id] of fields)$('gross_'+id).oninput=save;$('grossText').oninput=save;
+  $('refreshGross').onclick=()=>{if(!confirm('Replace description text with the current reviewed annotations and measurements?'))return;$('grossText').value=defaultGrossText();save();};
+  $('copyGross').onclick=async()=>{save();try{await navigator.clipboard.writeText(fields.map(([id,name])=>name+': '+(state.grossDoc[id]||'Not recorded')).join('\n')+'\n\n'+state.grossDoc.text+'\nWorking draft – verify before use.');toast('Draft copied.');}catch{toast('Clipboard unavailable; select and copy the draft text.');}};
+  $('saveGross').onclick=()=>{save();closeDialog();toast('Working draft saved in this session. Export JSON to retain it.');};
+ });
+}
+function saveAnnotatedImage(){
+ if(!state.image)return toast('Open a specimen first.');
+ const accepted=currentFindings().filter(r=>r.status==='Accepted'&&(r.source!=='AI'||analysisCurrent()));
+ if(!accepted.length&&!state.measurements.length)return toast('Accept an annotation or record a measurement first.');
+ const f=Math.min(1,2200/Math.max(state.naturalWidth,state.naturalHeight));const c=document.createElement('canvas');c.width=Math.round(state.naturalWidth*f);c.height=Math.round(state.naturalHeight*f);const x=c.getContext('2d');x.drawImage(state.image,0,0,c.width,c.height);const size=Math.max(12,Math.round(c.width/75));x.font='600 '+size+'px sans-serif';x.lineWidth=Math.max(2,c.width/500);x.strokeStyle='#6de0bb';
+ for(const r of accepted){if(r.box){const [a,z,w,h]=r.box;const left=a*c.width/1000,top=z*c.height/1000;x.strokeRect(left,top,w*c.width/1000,h*c.height/1000);const label=fitLabel(r.label,c.width-24,t=>x.measureText(t).width),tw=x.measureText(label).width+10,l=Math.min(left,c.width-tw),t=Math.max(0,top-size-8);x.fillStyle='#17252d';x.fillRect(l,t,tw,size+8);x.fillStyle='#fff';x.fillText(label,l+5,t+size+2);}else if(r.points?.length){x.beginPath();r.points.forEach((p,i)=>i?x.lineTo(p.x*f,p.y*f):x.moveTo(p.x*f,p.y*f));x.closePath();x.stroke();}}
+ for(const m of state.measurements){x.strokeStyle='#ffe39e';x.beginPath();x.moveTo(m.a.x*f,m.a.y*f);x.lineTo(m.b.x*f,m.b.y*f);x.stroke();const text=labelMeasure(m);x.fillStyle='#17252d';const tw=Math.min(c.width,x.measureText(text).width+8),l=Math.max(0,Math.min(c.width-tw,m.b.x*f)),t=Math.max(0,Math.min(c.height-size-6,m.b.y*f-size-6));x.fillRect(l,t,tw,size+6);x.fillStyle='#fff';x.fillText(text,l+4,t+size);}
+ x.fillStyle='#17252d';x.fillRect(0,c.height-size-8,c.width,size+8);x.fillStyle='#fff';x.fillText('Research only · operator-reviewed overlays; original preserved',5,c.height-5);
+ c.toBlob(blob=>{if(!blob)return toast('PNG export failed.');const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download='mopec-reviewed-image.png';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);},'image/png');
+}
+
 function reviewDialog(){
  if(!state.image){toast('Open a specimen first.');return;}
  const total=[...state.regions,...state.manual].filter(r=>r.status!=='Superseded').length;
@@ -576,23 +623,12 @@ function reviewDialog(){
  });
 }
 function calibrationDialog(){
- if(!state.image){toast('Open a specimen first.');return;}
- openDialog('Calibrate a measurement',
- '<p>Use a ruler or verified physical reference visible in the image. Do not infer a millimeter scale from a photographed object without a known length.</p>'+
- '<div class="field"><label for="calibrationMeasure">Choose a measured ruler segment</label><select id="calibrationMeasure">'+
- state.measurements.map((m,i)=>'<option value="'+i+'">Segment '+(i+1)+' · '+Math.round(Math.hypot(m.a.x-m.b.x,m.a.y-m.b.y))+' pixels</option>').join('')+'</select></div>'+
- '<div class="field"><label for="calibrationLength">Actual physical segment length (mm)</label><input type="number" id="calibrationLength" min=".01" step=".01" placeholder="Measured ruler length"></div>'+
- '<div class="action-row"><button class="button strong" id="applyCalibration">Apply operator calibration</button></div>',()=>{
-  $('applyCalibration').disabled=!state.measurements.length;
-  $('applyCalibration').onclick=()=>{
-   const i=Number($('calibrationMeasure').value),m=state.measurements[i],v=Number($('calibrationLength').value);
-   if(!m||!Number.isFinite(v)||v<=0)return toast('Select a segment and positive millimeter distance.');
-   const pixels=Math.hypot(m.a.x-m.b.x,m.a.y-m.b.y);
-   if(pixels<2)return toast('Segment is too short to calibrate reliably.');
-   rememberEdit();state.mmPerPixel=v/pixels;state.scaleVerified=true;closeDialog();draw();
-   toast('Manual scale set. Verify perspective and ruler position before use.');
-  };
- });
+ if(!state.image)return toast('Open a specimen first.');
+ document.querySelector('[data-tool="measure"]').click();state.calibrating=true;state.calibrationPoints=[];state.measuring=[];setPanel(null);setStatus('Calibrate: select two known ruler marks');toast('Select two known ruler marks on the same plane as the tissue.');
+}
+function finishCalibration(a,z){
+ const pixels=Math.hypot(a.x-z.x,a.y-z.y);if(pixels<10){toast('Choose ruler marks farther apart.');return;}
+ openDialog('Set physical scale','<p>Enter the known distance between the ruler marks. Confirm the ruler and tissue are in the same plane.</p><div class="field"><label for="calibrationLength">Known distance (mm)</label><input type="number" id="calibrationLength" min=".01" step="any"></div><div class="action-row"><button id="applyCalibration" class="button strong">Set scale</button></div>',()=>{$('applyCalibration').onclick=()=>{const v=Number($('calibrationLength').value);if(!Number.isFinite(v)||v<=0)return toast('Enter a positive distance in millimeters.');rememberEdit();state.mmPerPixel=v/pixels;state.scaleVerified=true;state.calibrationRecord={a,z,length_mm:v};closeDialog();draw();setStatus('Operator-calibrated scale · verify perspective');};});
 }
 function modelDialog(){
  openDialog('AI model selection',
@@ -755,7 +791,7 @@ function trainingDialog(){
  });
 }
 function wire(){
- $('helpBtn').onclick=helpDialog;
+ $('helpBtn').onclick=helpDialog;$('previousFinding').onclick=()=>stepFinding(-1);$('nextFinding').onclick=()=>stepFinding(1);$('allLabels').onchange=draw;$('regionContext').onclick=()=>{state.regionContextId=null;$('regionContext').hidden=true;};$('includeImage').addEventListener('change',()=>{if(!$('includeImage').checked){state.regionContextId=null;$('regionContext').hidden=true;}});$('grossDraft').onclick=grossDialog;$('saveAnnotated').onclick=saveAnnotatedImage;
  $('clippyBtn').onclick=()=>setPanel(state.activePanel==='chat'?null:'chat');
  $('resultsBtn').onclick=()=>setPanel(state.activePanel==='results'?null:'results');
  $('closePanel').onclick=()=>setPanel(null);
