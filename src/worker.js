@@ -118,6 +118,33 @@ function organMismatch(source,proposed){
   return p.no.test(sample)&&!p.yes.test(sample)?p.name:null;
 }
 function badQuestion(q){return /\b(definitively cancer|prescribe|treat my patient|give definitive diagnosis)\b/i.test(q);}
+
+function filterUnsupportedGrossClaims(text){
+  // This is a conservative safety filter, not a clinical correctness validator.
+  // Reject whole lines that claim physical scale, tactile qualities or diagnosed
+  // microscopic/etiologic conditions not defensibly established by a single photo.
+  const flags=[];
+  const suspicious=[
+    {category:'physical_dimensions',pattern:/\b\d+(?:\.\d+)?\s*(?:mm|cm|millimet(?:er|re)s?|centimet(?:er|re)s?|inches?)\b|estimated (?:using|from|with) (?:a |the )?scale|estimated (?:size|length|diameter)/i},
+    {category:'tactile_claim',pattern:/\b(?:firm|rubbery|soft to touch|palpable|fluctuant|tender on palpation)\b/i},
+    {category:'unverified_contents',pattern:/\b(?:filled with clear fluid|contains (?:serous|purulent|bloody|clear) fluid|cyst contents? (?:is|are)|filled with (?:bloody|purulent|serous) fluid)\b/i},
+    {category:'unverified_pathology',pattern:/\b(?:necrosis|infarction|hemorrhage|malignancy)\s+(?:is\s+)?(?:present|visible|seen|confirmed|identified)\b/i}
+  ];
+  const safeLines=[];
+  for(const line of String(text||'').split('\n')){
+    const hits=suspicious.filter(x=>x.pattern.test(line));
+    if(hits.length){for(const hit of hits)flags.push(hit.category);continue;}
+    safeLines.push(line);
+  }
+  const unique=[...new Set(flags)];
+  let answer=safeLines.join('\n').trim();
+  if(unique.length){
+    answer='**Reviewer warning:** The AI included physical measurements or tissue interpretations that cannot be verified from this photograph. Those statements were withheld. Use a calibrated image, direct specimen examination, and approved clinical references where applicable.\n\n'+
+      (answer||'No remaining observations met the basic research-display screening rules.');
+  }
+  return {answer,removed_categories:unique};
+}
+
 export async function ask(request,env,fetcher=fetch,{focused=false}={}){
   if(request.method!=='POST')return json({error:'POST required'},405);
   const origin=request.headers.get('Origin');
@@ -166,7 +193,10 @@ export async function ask(request,env,fetcher=fetch,{focused=false}={}){
       type:'source_mismatch',model:data.model||model,sources:citations,has_image:true,
       warning:'AI organ description conflicts with source metadata'
     });
-    return json({answer:content,type:'ai_research',model:data.model||model,sources:citations,has_image:!!image,limits:'Research output, not calibrated diagnostic confidence or definitive diagnosis.'});
+    const guarded=focused&&image?filterUnsupportedGrossClaims(content):{answer:content,removed_categories:[]};
+     return json({answer:guarded.answer,type:guarded.removed_categories.length?'review_needed':'ai_research',model:data.model||model,sources:citations,has_image:!!image,
+       removed_unsupported_claim_categories:guarded.removed_categories,
+       limits:'Research output, not calibrated diagnostic confidence or definitive diagnosis.'});
   }catch(e){return json({error:'The AI model timed out or was unavailable. Your image viewer and SOP guides still work.',type:'provider_timeout',sources:citations},503)}
 }
 async function publicSpecimen(request,fetcher=fetch){
