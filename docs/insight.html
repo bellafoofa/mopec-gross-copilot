@@ -5,10 +5,10 @@
 <meta name="description" content="Mopec gross pathology research workstation. Public images only, human-reviewed annotations.">
 <title>Mopec · CaptureDX | Insight Workstation</title>
 <link rel="stylesheet" href="/focus.css?v=1.8">
-<link rel="stylesheet" href="/insight.css?v=2.3">
-<script src="/insight-base.js?v=2.3" defer></script>
+<link rel="stylesheet" href="/insight.css?v=2.4">
+<script src="/insight-base.js?v=2.4" defer></script>
 <script src="/vendor/jsQR-1.4.0.js" defer></script>
-<script src="/insight-extra.js?v=2.3" defer></script>
+<script src="/insight-extra.js?v=2.4" defer></script>
 </head>
 <body>
 <div class="app" id="app">
@@ -16,26 +16,26 @@
   <div class="brand" aria-label="Mopec"><span class="brand-mark" aria-hidden="true">◢</span><strong>Mopec</strong><span class="brand-sep"></span><span class="brand-sub">CaptureDX <b style="color:#436779;font-weight:600">/</b> Insight</span></div>
   <div class="topbar-spacer"></div>
   <span class="research-pill" title="No patient information permitted; clinical use is not authorized">Research demonstration</span>
-  <button id="navToggle" class="icon-button" type="button" title="Toggle navigation" aria-label="Toggle navigation">☰</button>
-  <button id="scanCase" class="button subtle" type="button">▣ Scan QR / case</button>
+  <button id="navToggle" class="icon-button" type="button" title="Toggle navigation" aria-label="Toggle navigation"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+  <button id="scanCase" class="button subtle" type="button" title="Scan QR or case" aria-label="Scan QR or case"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h4m-7 4v-4m4 4h3"/></svg><span class="action-label">Scan case</span></button>
   <button id="helpBtn" hidden class="icon-button" type="button" aria-label="Help" title="Help">?</button>
-  <button id="clippyBtn" type="button" class="button clippy-button" aria-expanded="false" aria-controls="sidePanel"><span class="paperclip-icon" aria-hidden="true">✦</span> Insight Assistant</button>
+  <button id="clippyBtn" type="button" class="button clippy-button" aria-expanded="false" aria-controls="sidePanel"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v13H9l-5 4z"/><path d="M8 8h8m-8 4h5"/></svg> Insight</button>
 </header>
 <div class="app-interior">
   <nav class="left-nav" id="leftNav" aria-label="Workstation navigation">
     <div class="nav-group-title">Specimen workspace</div>
-    <button type="button" data-view="capture" class="nav-link active"><span class="nav-icon">▣</span> Capture & review</button>
-    <button type="button" data-view="quality" class="nav-link"><span class="nav-icon">◇</span> Image quality</button>
-    <button type="button" data-view="preprocess" class="nav-link"><span class="nav-icon">◫</span> Image adjustments</button>
-    <button type="button" data-view="vision" class="nav-link"><span class="nav-icon">◎</span> AI analysis</button>
-    <button type="button" data-view="review" class="nav-link"><span class="nav-icon">≡</span> Review & export</button><details id="researchNav" class="research-nav"><summary>Research studio</summary>
-    <a class="nav-link reference-lab-link" href="/reference-lab.html" target="_blank" rel="noopener"><span class="nav-icon">▤</span> Reference lab ↗</a>
-    <button type="button" data-view="dataset" class="nav-link"><span class="nav-icon">▦</span> Dataset quality</button>
-    <button type="button" data-view="reference" class="nav-link"><span class="nav-icon">✓</span> Reference annotations</button>
+    <button type="button" data-view="capture" class="nav-link active"><span class="nav-icon"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg></span> Capture & review</button>
+    <button type="button" data-view="quality" class="nav-link"><span class="nav-icon"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 5 8 8 9 3-1 8-4 8-9V6z"/><path d="m8 12 3 3 5-6"/></svg></span> Image quality</button>
+    <button type="button" data-view="preprocess" class="nav-link"><span class="nav-icon"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3v18M12 3v18M19 3v18"/><path d="M2 8h6M9 16h6M16 10h6"/></svg></span> Image adjustments</button>
+    <button type="button" data-view="vision" class="nav-link"><span class="nav-icon"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/><circle cx="12" cy="12" r="4"/><path d="m15 15 3 3"/></svg></span> AI analysis</button>
+    <button type="button" data-view="review" class="nav-link"><span class="nav-icon"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h10l4 4v14H5zM14 3v5h5M8 12h8M8 16h8"/></svg></span> Review & export</button><details id="researchNav" class="research-nav"><summary>Research studio</summary>
+    <a class="nav-link reference-lab-link" href="/reference-lab.html" target="_blank" rel="noopener"><span class="nav-icon"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h8l1 2 1-2h8v15h-8l-1 1-1-1H3zM12 7v13M6 9h3m-3 4h3m6-4h3m-3 4h3"/></svg></span> Reference lab ↗</a>
+    <button type="button" data-view="dataset" class="nav-link"><span class="nav-icon"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></svg></span> Dataset quality</button>
+    <button type="button" data-view="reference" class="nav-link"><span class="nav-icon"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v16H4zM8 3h8v4H8zM8 13l3 3 5-6"/></svg></span> Reference annotations</button>
     </details>
     <div class="nav-group-title">Resources</div>
-    <button type="button" data-view="resources" class="nav-link"><span class="nav-icon">▤</span> Reference library</button>
-    <button type="button" id="sidebarHelp" class="nav-link"><span class="nav-icon">?</span> Help center</button>
+    <button type="button" data-view="resources" class="nav-link"><span class="nav-icon"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h8l1 2 1-2h8v15h-8l-1 1-1-1H3zM12 7v13M6 9h3m-3 4h3m6-4h3m-3 4h3"/></svg></span> Reference library</button>
+    <button type="button" id="sidebarHelp" class="nav-link"><span class="nav-icon"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3c-1 .5-1 1-1 2m0 3h.01"/></svg></span> Help center</button>
     <div class="nav-disclaimer">Human-reviewed workflow<br>Research data only · No PHI</div>
   </nav>
   <div class="content-area">
@@ -48,8 +48,8 @@
   <div class="case-tools">
     <label for="specimenSelect" class="sr-only">Choose specimen</label>
     <select id="specimenSelect" class="control-select" aria-label="Choose a public specimen"><option value="">Loading public images…</option></select>
-    <button id="openBtn" type="button" class="button subtle">Import image</button>
-    <button id="capturePhoto" type="button" class="button subtle">Camera</button>
+    <button id="openBtn" type="button" class="button subtle" title="Import image" aria-label="Import image"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v6h16v-6"/></svg><span class="action-label">Import</span></button>
+    <button id="capturePhoto" type="button" class="button subtle" title="Camera" aria-label="Camera"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg><span class="action-label">Camera</span></button>
     <button id="caseQrInline" type="button" class="button subtle" hidden>Scan</button>
     <input id="fileInput" type="file" accept="image/png,image/jpeg,image/webp" hidden>
     <button id="moreBtn" type="button" class="icon-button more" aria-haspopup="true" aria-expanded="false" aria-controls="moreMenu" title="More options">···</button>
@@ -63,28 +63,28 @@
 </div>
 <div class="toolbar" role="toolbar" aria-label="Specimen image controls">
   <div class="tool-group">
-    <button class="tool active" data-tool="move" aria-pressed="true" type="button">Pan</button>
-    <button class="tool" data-tool="select" type="button" aria-pressed="false">Select</button><label class="sr-only" for="drawPicker">Drawing tool</label><select id="drawPicker" class="tool" aria-label="Drawing tool"><option value="">Draw…</option><option value="polygon">Outline</option><option value="detect">Bounding box</option><option value="brush">Brush</option><option value="erase">Eraser</option><option value="wand">Select by color</option></select><button hidden class="tool" data-tool="polygon" aria-pressed="false" type="button">Polygon</button>
+    <button class="tool active" data-tool="move" aria-pressed="true" type="button" aria-label="Pan" title="Pan"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 12V6a1.5 1.5 0 0 1 3 0v4-6a1.5 1.5 0 0 1 3 0v6-4a1.5 1.5 0 0 1 3 0v5-2a1.5 1.5 0 0 1 3 0v5c0 4-3 7-7 7h-1c-2 0-4-1-5-3l-4-5a1.7 1.7 0 0 1 2-2l3 3"/></svg><span class="sr-only">Pan</span></button>
+    <button class="tool" data-tool="select" type="button" aria-pressed="false" aria-label="Select" title="Select"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 3 14 11-7 1-3 6z"/></svg><span class="sr-only">Select</span></button><label class="sr-only" for="drawPicker">Drawing tool</label><select id="drawPicker" class="tool" aria-label="Drawing tool"><option value="">Draw…</option><option value="polygon">Outline</option><option value="detect">Bounding box</option><option value="brush">Brush</option><option value="erase">Eraser</option><option value="wand">Select by color</option></select><button hidden class="tool" data-tool="polygon" aria-pressed="false" type="button">Polygon</button>
     <button class="tool" id="finishOutlineBtn" type="button" hidden>Finish</button>
     <button class="tool" id="cancelOutlineBtn" type="button" hidden>Cancel</button>
     <button hidden class="tool" data-ext-tool="brush" aria-pressed="false" type="button">Brush</button>
     <button hidden class="tool" data-ext-tool="erase" aria-pressed="false" type="button">Erase</button>
     <button hidden class="tool" data-ext-tool="detect" aria-pressed="false" type="button">Bounding box</button>
     <button hidden class="tool" data-ext-tool="wand" aria-pressed="false" type="button">Select by color</button>
-    <button class="tool" data-tool="measure" aria-pressed="false" type="button">Measure</button>
-    <button class="tool" id="undoBtn" type="button" title="Undo last editing action">Undo</button>
-    <button class="tool" id="redoBtn" type="button" title="Redo last editing action">Redo</button>
-    <button class="tool" id="calibrateBtn" type="button" title="Calibrate against a known ruler segment">Calibrate</button>
+    <button class="tool" data-tool="measure" aria-pressed="false" type="button" aria-label="Measure" title="Measure"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 16 13-13 5 5L8 21zM8 11l3 3m1-7 3 3m-11 5 3 3"/></svg><span class="sr-only">Measure</span></button>
+    <button class="tool" id="undoBtn" type="button" title="Undo last editing action" aria-label="Undo"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 4-6 6 6 6M3 10h12a5 5 0 0 1 0 10h-3"/></svg><span class="sr-only">Undo</span></button>
+    <button class="tool" id="redoBtn" type="button" title="Redo last editing action" aria-label="Redo"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 4 6 6-6 6m6-6H9a5 5 0 0 0 0 10h3"/></svg><span class="sr-only">Redo</span></button>
+    <button class="tool" id="calibrateBtn" type="button" title="Calibrate against a known ruler segment" aria-label="Calibrate"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 16 13-13 5 5L8 21zM8 11l3 3m1-7 3 3m-11 5 3 3"/></svg><span class="sr-only">Calibrate</span></button>
   </div>
   <span class="tool-divider"></span>
   <div class="tool-group quality-controls"><span id="analysisClock" aria-live="off" hidden></span>
-    <button id="qcBtn" class="button subtle" type="button">Check quality</button>
-    <button id="aiBtn" class="button strong" type="button"><span class="ai-dot"></span> Analyze image</button>
+    <button id="qcBtn" class="button subtle" type="button" title="Check image quality" aria-label="Check image quality"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 5 8 8 9 3-1 8-4 8-9V6z"/><path d="m8 12 3 3 5-6"/></svg><span class="action-label">Quality</span></button>
+    <button id="aiBtn" class="button strong" type="button"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/><circle cx="12" cy="12" r="4"/><path d="m15 15 3 3"/></svg> Analyze image</button>
     <button id="cancelAiBtn" class="button subtle" type="button" hidden>Cancel</button>
   </div>
-  <div class="toolbar-right"><button id="layersBtn" class="button minimal" type="button" aria-haspopup="dialog">Layers</button>
+  <div class="toolbar-right"><button id="layersBtn" class="button minimal" type="button" aria-haspopup="dialog" aria-label="Layers" title="Layers"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg><span class="sr-only">Layers</span></button>
     <button id="resultsBtn" class="button minimal" type="button" aria-expanded="false">Findings <span id="resultsCount"></span></button>
-    <button id="fitBtn" class="button minimal" type="button">Fit</button>
+    <button id="fitBtn" class="button minimal" type="button" aria-label="Fit" title="Fit"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/><rect x="8" y="8" width="8" height="8"/></svg><span class="sr-only">Fit</span></button>
   </div>
 </div>
 <div class="main-shell" id="mainShell">
@@ -174,7 +174,7 @@
       <button class="action-wide secondary" id="reviewRegions">Show region decisions</button>
     </div>
     <div class="inspector-view" data-inspector="resources" hidden>
-      <p class="tool-intro">Peer-reviewed validation guidance and gross-specimen image collections. External links open separately.</p>
+      <p class="tool-intro">University pathology manuals, peer-reviewed renal pathology and research methods. External resources are not local clinical SOPs.</p>
       <div class="source-list" id="referenceResources"></div>
       <p class="subtext">No CAP/AAPA copyrighted protocol is embedded into AI context without authorization. Use institution-approved versions for clinical instructions.</p>
     </div>
@@ -186,12 +186,12 @@
     </div>
   </main>
   <aside id="sidePanel" class="side-panel" aria-label="Mopec Insight assistant and review" hidden>
-    <div class="panel-head"><div><div class="panel-kicker" id="panelKicker">ASSISTANT</div><h2 id="panelTitle">Mopec Insight</h2></div><div class="panel-head-actions"><button class="icon-button" type="button" id="expandPanel" aria-label="Expand inspector" title="Expand inspector">↔</button><button class="icon-button" type="button" id="closePanel" aria-label="Close panel">×</button></div></div>
+    <div class="panel-head"><div><div class="panel-kicker" id="panelKicker">ASSISTANT</div><h2 id="panelTitle">Mopec Insight</h2></div><div class="panel-head-actions"><button class="icon-button" type="button" id="expandPanel" aria-label="Expand inspector" title="Expand inspector"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6M3 3l6 6m12-6-6 6M3 21l6-6m12 6-6-6"/></svg></button><button class="icon-button" type="button" id="closePanel" aria-label="Close panel">×</button></div></div>
     <div class="insight-tabs" role="group" aria-label="Inspector tabs"><button id="toolsTab" type="button">Tools</button><button id="findingsTab" type="button">Findings</button><button id="assistantTab" type="button">Assistant</button></div><section id="resultsView" class="panel-body">
       <div id="qcSummary" class="summary" hidden></div>
       <div id="modelSummary" class="summary" hidden></div>
       <div class="list-heading"><h3>Regions <span id="regionCount" class="count"></span></h3><button class="text-button" type="button" id="reviewBtn">Review & export</button></div>
-      <div class="finding-controls"><label><input id="isolateBox" type="checkbox"> Focus selected box</label><button type="button" id="rerunAnalysis" class="text-button" hidden>Run again</button><button type="button" id="compareReference" class="button subtle" hidden>Compare reference</button></div><div id="regionsList" class="regions-list"><p class="muted">Select Analyze image or draw an outline to begin.</p></div>
+      <div class="finding-controls"><label><input id="isolateBox" type="checkbox"> Selected only</label><label><input id="showBoxLabels" type="checkbox" checked> Labels</label><button type="button" id="rerunAnalysis" class="text-button" hidden>Run again</button><button type="button" id="compareReference" class="button subtle" hidden>Compare reference</button></div><div id="regionsList" class="regions-list"><p class="muted">Select Analyze image or draw an outline to begin.</p></div>
       <div class="panel-footnote">AI suggestions are unvalidated. Human review is required. A gross photo alone does not establish a diagnosis.</div>
     </section>
     <section id="chatView" class="chat-view" hidden>
@@ -200,7 +200,7 @@
       </div>
       <form id="chatForm" class="chat-entry">
         <div class="chat-context-row"><label><input type="checkbox" id="includeImage" checked> Include image</label><span id="chatModel" hidden>Research AI</span></div>
-        <div class="chat-entry-row"><textarea id="chatInput" rows="2" maxlength="650" placeholder="Ask Insight about this specimen…" aria-label="Ask Insight"></textarea><button type="submit" id="sendBtn" class="send-button" aria-label="Send question">➤</button><button type="button" id="cancelChat" class="button subtle" hidden>Cancel</button></div>
+        <div class="chat-entry-row"><textarea id="chatInput" rows="2" maxlength="650" placeholder="Ask Insight about this specimen…" aria-label="Ask Insight"></textarea><button type="submit" id="sendBtn" class="send-button" aria-label="Send question"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 3 18 9-18 9 4-9zM7 12h14"/></svg></button><button type="button" id="cancelChat" class="button subtle" hidden>Cancel</button></div>
         <div class="chat-privacy">Research only · Verify findings and references.</div>
       </form>
     </section>
@@ -231,6 +231,6 @@
 <div id="demoQr" class="demo-qr" aria-label="QR code for DEMO:kidney-cysts"></div>
 <button id="downloadDemoQr" type="button" class="button subtle">Save sample QR</button>
 </div></dialog>
-<button id="assistantDock" class="assistant-dock" type="button" aria-label="Open Mopec Insight">✦ Insight Assistant</button>
+<button id="assistantDock" class="assistant-dock" type="button" aria-label="Open Mopec Insight"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v13H9l-5 4z"/><path d="M8 8h8m-8 4h5"/></svg> Insight</button>
 </div>
 </body></html>

@@ -134,3 +134,183 @@ export const GUIDES = [
  "checklist":["Confirm approved data source","Verify scanned ID linkage","Validate transcribed dimensions and units","Review transcription errors","Check audio processing destination","Never auto-finalize case records"]
 }
 ];
+
+// Original short research summaries of identified expert-authored sources. No full protocols embedded; not an institutional approval or a trained model.
+GUIDES.push(...[
+  {
+    "id": "uchicago-gross-photo",
+    "title": "Gross photography",
+    "tag": "Image acquisition",
+    "source_title": "University of Chicago Department of Pathology · Gross Pathology Manual",
+    "source_url": "https://voices.uchicago.edu/grosspathology/sample-page/gross-photography/",
+    "keywords": [
+      "photography",
+      "photo quality",
+      "lighting",
+      "glare",
+      "focus",
+      "framing",
+      "exposure",
+      "sharpness",
+      "image quality"
+    ],
+    "content": "The University of Chicago gross photography guidance emphasizes inspecting a captured photograph for adequate focus, specimen positioning and lighting. A photograph communicates gross anatomy to colleagues who did not examine the specimen directly. Image quality flags in this application are heuristics, not a substitute for inspection.",
+    "checklist": [
+      "Focus",
+      "Framing",
+      "Lighting"
+    ],
+    "version": "2026-12-02",
+    "evidence_type": "source_summary"
+  },
+  {
+    "id": "uchicago-renal-neoplastic",
+    "title": "Neoplastic nephrectomy",
+    "tag": "Renal gross examination",
+    "source_title": "University of Chicago Department of Pathology · Gross Pathology Manual",
+    "source_url": "https://voices.uchicago.edu/grosspathology/gu-renal/nephrectomy-neoplastic/",
+    "keywords": [
+      "nephrectomy",
+      "renal mass",
+      "kidney tumor",
+      "renal tumor",
+      "grossing kidney",
+      "grossing renal",
+      "renal sinus",
+      "perinephric",
+      "tumor sampling"
+    ],
+    "content": "This academic grossing manual covers neoplastic nephrectomy, including photographing the cut kidney with the tumor. For research discussion, describe visible lesion location, appearance and its relation to adjacent structures only if shown. Local authorized protocols govern actual specimen handling; a photo does not establish invasion or stage.",
+    "checklist": [
+      "Specimen view",
+      "Visible lesion",
+      "Relationship to adjacent tissue"
+    ],
+    "version": "2026-12-02",
+    "evidence_type": "source_summary"
+  },
+  {
+    "id": "renal-gross-review",
+    "title": "Gross reporting of adult kidney tumor specimens",
+    "tag": "Peer-reviewed renal pathology review",
+    "source_title": "Gross reporting of adult kidney tumor specimens: A comprehensive evidence-based review",
+    "source_url": "https://pubmed.ncbi.nlm.nih.gov/34975095/",
+    "keywords": [
+      "gross reporting",
+      "nephrectomy",
+      "kidney tumor",
+      "renal tumor",
+      "renal mass",
+      "gross description",
+      "renal staging",
+      "renal sinus",
+      "margin"
+    ],
+    "content": "The evidence-based review discusses gross examination of adult renal tumor specimens and the importance of clinical and radiologic context for diagnosis and staging. A single photograph cannot capture that full context. Use observed morphology to guide discussion, not to certify a diagnosis or stage.",
+    "checklist": [
+      "Gross findings",
+      "Clinical context",
+      "Radiologic context"
+    ],
+    "version": "2026-12-02",
+    "evidence_type": "source_summary"
+  },
+  {
+    "id": "renal-oncocytoma-review",
+    "title": "Modern pathologic diagnosis of renal oncocytoma",
+    "tag": "Peer-reviewed diagnostic pathology",
+    "source_title": "Modern Pathologic Diagnosis of Renal Oncocytoma",
+    "source_url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC5634396/",
+    "keywords": [
+      "oncocytoma",
+      "chromophobe",
+      "clear cell",
+      "renal cell carcinoma",
+      "kidney cancer",
+      "renal mass",
+      "mahogany",
+      "golden yellow",
+      "central scar",
+      "differential",
+      "tumor type"
+    ],
+    "content": "Renal oncocytoma may have a brown or tan cut surface, whereas clear cell renal cell carcinoma often has a yellow cut surface. These appearances are not definitive. Oncocytoma and other renal neoplasms can overlap morphologically; microscopic assessment and ancillary findings may be required. Describe color and configuration without assigning a confirmed tumor subtype.",
+    "checklist": [
+      "Visible color",
+      "Configuration",
+      "Histologic confirmation"
+    ],
+    "version": "2026-12-02",
+    "evidence_type": "source_summary"
+  },
+  {
+    "id": "renal-educational-case",
+    "title": "Educational case: renal cell and urothelial carcinoma",
+    "tag": "Peer-reviewed teaching case",
+    "source_title": "Educational Case: Renal Cell and Urothelial Carcinoma",
+    "source_url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC8851164/",
+    "keywords": [
+      "clear cell",
+      "urothelial",
+      "renal cell carcinoma",
+      "renal cancer",
+      "kidney tumor",
+      "golden yellow",
+      "diagnosis",
+      "renal mass"
+    ],
+    "content": "The published educational case pairs macroscopic renal tumor photographs with microscopic findings. Its clear cell renal cell carcinoma diagnosis relies on combined gross and microscopic evidence, not gross color alone. It is a teaching example, not a reference diagnosis for a newly uploaded specimen.",
+    "checklist": [
+      "Gross appearance",
+      "Microscopic correlation"
+    ],
+    "version": "2026-12-02",
+    "evidence_type": "source_summary"
+  },
+  {
+    "id": "isup-renal-consensus",
+    "title": "ISUP consensus on renal cell carcinoma specimen handling",
+    "tag": "Professional consensus literature",
+    "source_title": "Handling and staging of renal cell carcinoma: ISUP consensus conference recommendations",
+    "source_url": "https://pubmed.ncbi.nlm.nih.gov/24025521/",
+    "keywords": [
+      "renal sinus",
+      "sinus fat",
+      "invasion",
+      "renal vein",
+      "perinephric",
+      "staging",
+      "nephrectomy"
+    ],
+    "content": "The ISUP consensus addresses renal tumor specimen handling and staging, including assessment of renal sinus involvement. Gross assessment can guide professional examination, but invasion and pathologic staging require the appropriate complete specimen evaluation and confirmation. This historical consensus is background literature, not a current local procedure.",
+    "checklist": [
+      "Relationship to renal sinus",
+      "Professional confirmation"
+    ],
+    "version": "2026-12-02",
+    "evidence_type": "source_summary"
+  },
+  {
+    "id": "urmc-renal-teaching",
+    "title": "Renal oncocytoma gross photo teaching case",
+    "tag": "University pathology teaching case",
+    "source_title": "University of Rochester Department of Pathology · Pathology Now",
+    "source_url": "https://www.urmc.rochester.edu/pathology-labs/education/pathology-now/gross-photo-case-4/diagnosis",
+    "keywords": [
+      "oncocytoma",
+      "mahogany",
+      "chromophobe",
+      "renal tumor",
+      "differential",
+      "renal mass"
+    ],
+    "content": "This university teaching case discusses the gross differential between oncocytoma and renal cell carcinoma. Brown coloration may be shared by different renal tumors. Gross appearance is educational evidence for considering possibilities, not sufficient confirmation of tumor identity in a different specimen.",
+    "checklist": [
+      "Appearance",
+      "Differential",
+      "Confirmation"
+    ],
+    "version": "2026-12-02",
+    "evidence_type": "source_summary"
+  }
+]);
