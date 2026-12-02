@@ -25,9 +25,9 @@ test('v22 is a real workstation built on original clinical research modules',()=
  assert.doesNotMatch(html,/synthetic-demonstration\.svg|cartoon kidney/i);
 });
 test('v22 uses isolated Qwen research routes and neutral visual-analysis metadata',()=>{
- assert.match(analysis,/\/api\/v19\/vision/);
- assert.match(chat,/\/api\/v19\/ask/);
- assert.match(flow,/\/api\/v19\/health/);
+ assert.match(analysis,/\/api\/v22\/vision/);
+ assert.match(chat,/\/api\/v22\/ask/);
+ assert.match(flow,/\/api\/v22\/health/);
  assert.match(analysis,/Gross specimen photograph; organ hint/);
  assert.doesNotMatch(analysis,/source:S\.caseName\+'\; '\+S\.organ/);
 });
