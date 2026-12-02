@@ -4,6 +4,17 @@ const M=window.MopecStudio,W=window.MopecStudioWorkbench,D=window.MopecStudioDat
 if(!M||!W||!D||!A)return;
 const $=id=>document.getElementById(id),S=M.state;
 let screen='capture',qrStream=null,qrFrame=0,qrDetector=null,qrBusy=false,caseOpenedFromUrl=false;
+let qrLastTime=0;
+const qrCapture=document.createElement('canvas'),qrCtx=qrCapture.getContext('2d',{willReadFrequently:true});
+let offlineQrPromise=null;
+async function loadQrDecoder(){
+ if(typeof window.jsQR==='function')return true;
+ if(!offlineQrPromise)offlineQrPromise=new Promise(resolve=>{
+  const s=document.createElement('script');s.src='/vendor/jsQR-1.4.0.js';s.onload=()=>resolve(typeof window.jsQR==='function');s.onerror=()=>resolve(false);document.head.append(s);
+ });
+ return offlineQrPromise;
+}
+
 const detailMap={
  quality:['IMAGE QUALITY','Image quality',()=>W.renderQuality(),()=>W.wireQuality()],
  preprocess:['PREPROCESSING','Image corrections',()=>W.renderPreprocess(),()=>W.wirePreprocess()],
@@ -77,32 +88,44 @@ async function handleQR(text){
   stopQR();$('qrDialog').close();show('capture');M.toast('Opened sourced public specimen '+id+'.');
  }catch(e){$('qrFeedback').textContent=e.message;}
 }
-async function tickQR(){
+async function tickQR(frameTime=0){
  if(!qrStream||!$('qrDialog').open)return;
- if(!qrBusy&&qrDetector&&$('qrVideo').readyState>=2){
-  qrBusy=true;
+ if(!qrBusy&&frameTime-qrLastTime>=390&&$('qrVideo').readyState>=2){
+  qrBusy=true;qrLastTime=frameTime;
   try{
-   const found=await qrDetector.detect($('qrVideo'));
-   if(found.length){await handleQR(found[0].rawValue);qrBusy=false;return;}
-  }catch(e){$('qrFeedback').textContent='Scanner could not read frame; use manual QR text or the device camera.';}
+   let raw=null;
+   if(qrDetector){const codes=await qrDetector.detect($('qrVideo'));raw=codes?.[0]?.rawValue||null;}
+   if(!raw&&typeof window.jsQR==='function'){
+    const v=$('qrVideo'),w=Math.min(600,v.videoWidth||0);
+    if(w>=160){
+     const h=Math.max(1,Math.round(w*v.videoHeight/v.videoWidth));
+     if(qrCapture.width!==w||qrCapture.height!==h){qrCapture.width=w;qrCapture.height=h;}
+     qrCtx.drawImage(v,0,0,w,h);
+     const pixels=qrCtx.getImageData(0,0,w,h);
+     raw=window.jsQR(pixels.data,w,h,{inversionAttempts:'attemptBoth'})?.data||null;
+    }
+   }
+   if(raw){await handleQR(raw);return;}
+  }catch(e){$('qrFeedback').textContent='QR not detected. Reduce glare or paste a case link.';}
   finally{qrBusy=false;}
  }
- qrFrame=requestAnimationFrame(tickQR);
+ if(qrStream&&$('qrDialog').open)qrFrame=requestAnimationFrame(tickQR);
 }
 async function startQR(){
  if(!navigator.mediaDevices?.getUserMedia){
-  $('qrFeedback').textContent='Camera APIs are unavailable. Paste a case QR link below or use your device camera to open it.';return;
- }
- if(!('BarcodeDetector' in window)){
-  $('qrFeedback').textContent='This browser does not support in-page QR detection. Use the iPad/phone Camera app to open the case link, or paste the QR data.';return;
+  $('qrFeedback').textContent='Camera unavailable. Use the device Camera app or paste the case link.';return;
  }
  try{
-  qrDetector=new BarcodeDetector({formats:['qr_code']});
+  const hasJs=await loadQrDecoder();qrDetector=null;
+  if(typeof BarcodeDetector!=='undefined'){
+   try{qrDetector=new BarcodeDetector({formats:['qr_code']});}catch(e){qrDetector=null;}
+  }
+  if(!qrDetector&&!hasJs){$('qrFeedback').textContent='QR decoding unavailable. Open the case with the device Camera app or paste its link.';return;}
   qrStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280}},audio:false});
-  $('qrVideo').srcObject=qrStream;await $('qrVideo').play();
-  $('qrFeedback').textContent='Point the camera at an approved Mopec public-demo QR.';
+  $('qrVideo').srcObject=qrStream;await $('qrVideo').play();qrLastTime=0;
+  $('qrFeedback').textContent='Scanning locally. Point the camera at an approved public case QR.';
   qrFrame=requestAnimationFrame(tickQR);
- }catch(e){stopQR();$('qrFeedback').textContent='Camera unavailable or permission denied. Use the device camera or paste a QR link.';}
+ }catch(e){stopQR();$('qrFeedback').textContent='Camera unavailable or permission denied. Paste the public case link below.';}
 }
 function openQR(){
  const dialog=$('qrDialog');if(!dialog.open)dialog.showModal();
