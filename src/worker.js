@@ -160,7 +160,7 @@ export async function ask(request,env,fetcher=fetch,{focused=false,overview=fals
   const contextQuery=renalContext?question+' kidney':question;
   const priorMorphology=typeof input?.preliminary_analysis?.morphology==='string'?input.preliminary_analysis.morphology.slice(0,600):'';
   let guides=retrieveGuides(contextQuery+(renalContext&&/\b(cyst|cysts|cystic|polycystic)\b/i.test(priorMorphology)?' cystic kidney':''));
-  if(overview&&renalContext){const selected=['renal-cystic-genereviews','renal-cystic-differential','renal-gross-review','renal-oncocytoma-review','uchicago-renal-neoplastic'];guides=selected.map(id=>GUIDES.find(g=>g.id===id)).filter(Boolean);}
+  if(overview&&renalContext){const selected=['renal-cystic-genereviews','renal-cystic-differential','renal-gross-review','renal-oncocytoma-review','uchicago-renal-neoplastic','renal-cystic-rochester'];guides=selected.map(id=>GUIDES.find(g=>g.id===id)).filter(Boolean);}
   if(focused){guides=guides.filter(g=>g.evidence_type==='source_summary');if(renalContext&&image&&!guides.length&&/\b(image|specimen|findings?|interpret|describe|diagnosis|thoughts)\b/i.test(question))guides=['renal-cystic-genereviews','renal-cystic-differential','renal-gross-review','renal-oncocytoma-review'].map(id=>GUIDES.find(g=>g.id===id)).filter(Boolean);}
   const citations=guides.map((g,i)=>({id:g.id,reference_number:i+1,title:g.title,source_url:g.source_url,scope:g.evidence_type==='source_summary'?'Expert-authored source · research summary, not local SOP':'LTU student research draft; not clinically approved'}));
   // A model's verbal percentage is not a calibrated probability.
@@ -270,6 +270,7 @@ const TARGETS=[
  {id:'red',label:'Dark red region',target:'discrete dark red discolored patch within gross tissue, not the entire specimen',check:'a discrete dark red discolored tissue region, rather than uniform tissue or only background'},
  {id:'nodule',label:'Discrete nodular region',target:'distinct solid-looking nodular or mass-like region within gross tissue, excluding rounded fluid-like bulges',check:'a distinct solid-looking nodular or mass-like region, not just a group of rounded cyst-like areas or background'}
 ];
+const LANDMARK_TARGETS=[{id:'cortex',label:'Possible renal cortex',target:'visible outer renal parenchymal cortex on a cut kidney surface',check:'a distinguishable outer band of renal parenchyma on a cut kidney'},{id:'pelvis',label:'Possible renal pelvis',target:'visible renal pelvis or collecting system lumen on a cut kidney',check:'a distinguishable central collecting-system lumen in renal tissue'},{id:'sinus',label:'Possible renal sinus fat',target:'discrete yellow fatty tissue in the central renal sinus of a cut kidney',check:'a discrete fatty-looking yellow region; renal sinus identity requires full specimen context'}];
 function nativeBox(o){
  if(!o||typeof o!=='object')return null;
  const v=[o.x_min,o.y_min,o.x_max,o.y_max];
@@ -294,7 +295,8 @@ async function detectGross(request,env){
  if(typeof env.AI?.run!=='function')return json({error:'Localization service not configured'},503);
  let v;try{const raw=await request.text();if(raw.length>2100000)return json({error:'Image too large'},413);v=JSON.parse(raw);}catch{return json({error:'Invalid request'},400)}
  if(!jpegOK(v?.image))return json({error:'Expected resized JPEG'},400);
- const results=await Promise.all(TARGETS.map(async t=>{
+ const targets=v.profile==='renal_landmarks'?LANDMARK_TARGETS:TARGETS;
+ const results=await Promise.all(targets.map(async t=>{
    try{const r=await env.AI.run(LOCALIZER,{task:'detect',image:v.image,target:t.target,max_objects:12,temperature:0,stream:false});
      const objects=r?.objects??r?.result?.objects;if(!Array.isArray(objects))throw Error('Unexpected detector output');
      const candidates=objects.slice(0,12).map(o=>nativeBox(o)).filter(Boolean).map(box=>({target_id:t.id,label:t.label,box,confidence:null,rationale:'Detector search target; crop review pending'}));
@@ -304,18 +306,18 @@ async function detectGross(request,env){
  if(results.every(r=>r.status==='failed'))return json({error:'Native localization unavailable. No boxes generated; manual tools remain available.',type:'localizer_unavailable'},503);
  const all=dedupNative(results.flatMap(r=>r.candidates));
  // Fairly allocate the review budget across targets instead of crowding out rarer targets.
- const queues=TARGETS.map(t=>all.filter(x=>x.target_id===t.id)),chosen=[];
+ const queues=targets.map(t=>all.filter(x=>x.target_id===t.id)),chosen=[];
  while(chosen.length<12&&queues.some(q=>q.length)){for(const q of queues)if(q.length&&chosen.length<12)chosen.push(q.shift());}
- return json({status:results.some(r=>r.status==='failed')?'partial':'preliminary',model:LOCALIZER,task:'native phrase localization; unvalidated gross morphology',profile:'gross-morphology-pilot-v1',organ_hypothesis:'Not classified by this task',confidence:'Not calibrated',candidates:chosen.map((x,i)=>({...x,id:'D'+(i+1)})),searches:results.map(({candidates,...r})=>r),raw_unique_count:all.length,review_budget:12,review_budget_excluded:all.length-chosen.length,ground_truth:false,structured_output:true});
+ return json({status:results.some(r=>r.status==='failed')?'partial':'preliminary',model:LOCALIZER,task:'native phrase localization; unvalidated gross morphology',profile:v.profile==='renal_landmarks'?'renal-landmark-pilot-v1':'gross-morphology-pilot-v1',organ_hypothesis:'Not classified by this task',confidence:'Not calibrated',candidates:chosen.map((x,i)=>({...x,id:'D'+(i+1)})),searches:results.map(({candidates,...r})=>r),raw_unique_count:all.length,review_budget:12,review_budget_excluded:all.length-chosen.length,ground_truth:false,structured_output:true});
 }
 async function checkGrossCrops(request,env){
  if(request.method!=='POST')return json({error:'POST required'},405);
  const origin=request.headers.get('Origin');if(origin&&origin!==new URL(request.url).origin)return json({error:'Same origin only'},403);
  if(typeof env.AI?.run!=='function')return json({error:'Crop review unavailable'},503);
  let v;try{const raw=await request.text();if(raw.length>2100000)return json({error:'Request too large'},413);v=JSON.parse(raw);}catch{return json({error:'Invalid request'},400)}
- if(!Array.isArray(v?.crops)||v.crops.length<1||v.crops.length>4||!v.crops.every(x=>x&&typeof x.id==='string'&&/^D\d{1,2}$/.test(x.id)&&TARGETS.some(t=>t.id===x.target_id)&&jpegOK(x.image,350000)))return json({error:'Expected 1–4 supported candidate crops'},400);
+ if(!Array.isArray(v?.crops)||v.crops.length<1||v.crops.length>4||!v.crops.every(x=>x&&typeof x.id==='string'&&/^D\d{1,2}$/.test(x.id)&&[...TARGETS,...LANDMARK_TARGETS].some(t=>t.id===x.target_id)&&jpegOK(x.image,350000)))return json({error:'Expected 1–4 supported candidate crops'},400);
  const checks=await Promise.all(v.crops.map(async x=>{
-   const t=TARGETS.find(t=>t.id===x.target_id);
+   const t=[...TARGETS,...LANDMARK_TARGETS].find(t=>t.id===x.target_id);
    try{const r=await env.AI.run(LOCALIZER,{task:'query',image:x.image,question:'Inspect only this image crop. Is '+t.check+' clearly visible? Answer exactly YES, NO, or UNCERTAIN. Do not guess, diagnose or use source information. If the target is not well localized or the crop is ambiguous, answer UNCERTAIN.',reasoning:false,temperature:0,max_tokens:12,stream:false});const raw=String(r?.answer??r?.result?.answer??'').trim().toUpperCase().replace(/[.!]$/,'');return {id:x.id,check:raw==='YES'?'agrees':raw==='NO'?'disagrees':'uncertain'};}catch{return {id:x.id,check:'unavailable'};}
  }));
  return json({checks,model:LOCALIZER,independent_validation:false});
@@ -338,6 +340,7 @@ export default {
       if(url.pathname==='/api/insight/detect')return detectGross(request,env);
       if(url.pathname==='/api/insight/check-crops')return checkGrossCrops(request,env);
       if(url.pathname==='/api/insight/vision')return vision(request,insightEnv,fetch,{allowNarrativeFallback:true,compact:true});
+      if(url.pathname==='/api/insight/interpret-alternate')return ask(request,{...insightEnv,WORKERS_AI_MODEL_OVERRIDE:V19_QWEN_MODEL},fetch,{focused:true,overview:true});
       if(url.pathname==='/api/insight/interpret')return ask(request,insightEnv,fetch,{focused:true,overview:true});
       if(url.pathname==='/api/insight/ask')return ask(request,insightEnv,fetch,{focused:true});
       return json({error:'Unknown Insight endpoint'},404);
