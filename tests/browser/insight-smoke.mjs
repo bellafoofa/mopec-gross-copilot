@@ -27,9 +27,9 @@ try{
  const p=await open();await p.locator('#aiBtn').click();await waitDone(p);
  assert.equal(await p.evaluate(()=>window.MopecInsightBridge.availableRegions().length),2);
  assert.equal(await p.locator('#regionsList article.region').count(),2);
- await p.evaluate(()=>window.MopecInsightBridge.send('compare AI 1 to AI 2',true));assert.equal(comparisons,1);
+ await p.locator('#assistantTab').click();await p.locator('#chatInput').fill('compare AI 1 to AI 2');await p.locator('#sendBtn').click();await p.waitForFunction(()=>!window.MopecInsightBridge.state.chatBusy&&document.getElementById('chatMessages').textContent.includes('different visible appearances'));assert.equal(comparisons,1);
  assert.match(await p.locator('#chatMessages').innerText(),/different visible appearances/);
- mode='empty';await p.locator('#rerunAnalysis').click();await waitDone(p);
+ mode='empty';await p.locator('#findingsTab').click();await p.locator('#rerunAnalysis').click();await waitDone(p);
  assert.equal(await p.evaluate(()=>window.MopecInsightBridge.availableRegions().length),2);
  assert.match(await p.locator('#statusText').innerText(),/previous proposals retained/);
  await p.close();
