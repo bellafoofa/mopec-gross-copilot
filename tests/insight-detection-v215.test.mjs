@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+import worker from '../src/worker.js';
+const src=readFileSync('docs/insight-base.js','utf8');
+const loc=readFileSync('docs/insight-localizer.js','utf8');
+const html=readFileSync('docs/insight.html','utf8');
+const scope=vm.createContext({});vm.runInContext(loc,scope);const propose=scope.MopecLocalizer.propose;
+const w=320,h=240;
+function image(dx=0,dy=0,features=true){const a=new Uint8ClampedArray(w*h*4);for(let y=0;y<h;y++)for(let x=0;x<w;x++){let rgb=[22,45,170];if(((x-160)/100)**2+((y-120)/85)**2<1){rgb=[188,95,65];if(features&&((x-130-dx)/17)**2+((y-100-dy)/17)**2<1)rgb=[65,36,32];if(features&&((x-185-dx)/13)**2+((y-140-dy)/13)**2<1)rgb=[202,199,169];}a.set([...rgb,255],4*(y*w+x));}return a;}
+test('pixel fallback locates real synthetic dark and pale regions, not static positions',()=>{const a=propose(image(),w,h),b=propose(image(20,10),w,h);assert.equal(a.candidates.length,2);assert.equal(b.candidates.length,2);for(const x of a.candidates){assert.equal(x.confidence,null);assert.equal(x.model,'Local pixel contrast v1');assert.ok(x.box.every(Number.isFinite));const shifted=b.candidates.find(y=>y.target_id===x.target_id);assert.ok(Math.abs(shifted.box[0]-x.box[0]-62.5)<5);assert.ok(Math.abs(shifted.box[1]-x.box[1]-41.67)<5);}});
+test('blank or uniform specimen does not fabricate boxes',()=>{assert.equal(propose(new Uint8ClampedArray(w*h*4),w,h).candidates.length,0);assert.equal(propose(image(0,0,false),w,h).candidates.length,0);});
+const between=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)));
+const api=vm.runInNewContext(between('function boxIoU(','function repeatability(')+between('function fastProposals(','async function boundedInsight(')+between('function geometryOK(','function displayProposals(')+between('function detectionDisposition(','function analyze(')+'\n({detectionDisposition,mergeFastRegions})');
+const candidate={label:'Dark contrast region',model:'Local pixel contrast v1',box:[100,100,100,100],target_id:'local_dark'};
+test('empty/failed cloud response retains previous proposals, local fallback uses only real candidates',()=>{assert.equal(api.detectionDisposition(null,[candidate],null).mode,'retained');assert.equal(api.detectionDisposition({status:'preliminary',candidates:[]},[candidate],null).mode,'retained');assert.equal(api.detectionDisposition(null,[],{candidates:[candidate]}).mode,'local');assert.equal(api.detectionDisposition(null,[],{candidates:[]}).mode,'empty');assert.equal(api.detectionDisposition({status:'partial',candidates:[candidate]},[],null).retainPending,true);});
+test('partial rerun preserves pending and reviewed regions; new pixel proposals retain provenance',()=>{const a={id:'a',source:'AI',status:'Pending',analysis_input:'k',box:[600,100,100,100]},b={id:'b',source:'AI',status:'Accepted',analysis_input:'k',box:[300,100,100,100]};const out=api.mergeFastRegions([a,b],[candidate],'k','cloud',1,true);assert.equal(out.find(x=>x.id==='a').status,'Pending');assert.equal(out.find(x=>x.id==='b').status,'Accepted');assert.equal(out.find(x=>x.id!=='a'&&x.id!=='b').model,'Local pixel contrast v1');});
+test('browser loads independent pixel engine before base script',()=>{assert.ok(html.indexOf('insight-localizer.js?v=2.15')>0);assert.ok(html.indexOf('insight-localizer.js?v=2.15')<html.indexOf('insight-base.js?v=2.15'));new Function(src);new Function(loc);});
+test('native search deadline returns completed targets instead of losing all detections',async()=>{const req=new Request('https://example.com/api/insight/detect',{method:'POST',body:JSON.stringify({image:'data:image/jpeg;base64,AAAA'})});const env={AI:{run:async(_m,args)=>args.target.includes('individual round')?{objects:[{x_min:.2,y_min:.2,x_max:.3,y_max:.3}]}:new Promise(()=>{})}};const start=Date.now();const r=await worker.fetch(req,env);const d=await r.json();assert.equal(r.status,200);assert.equal(d.status,'partial');assert.equal(d.candidates.length,1);assert.equal(d.searches.filter(x=>x.failure==='timeout').length,2);assert.ok(Date.now()-start<10000);});
