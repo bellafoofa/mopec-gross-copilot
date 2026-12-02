@@ -55,6 +55,8 @@ test('Focused image-aware Clippy withholds unsupported dimensions and tactile cl
    '- Reddish-brown irregular gross specimen surface',
    '- Specimen length approximately 11 cm',
    '- Cysts filled with clear fluid',
+   '- Translucent fluid-filled cysts are visible',
+   '- This is a benign or malignant process',
    '- Solid tissue areas are firm',
    '- Areas of necrosis present',
    'Review before diagnosis'
@@ -72,6 +74,8 @@ test('Focused image-aware Clippy withholds unsupported dimensions and tactile cl
  assert.match(j.answer,/Reddish-brown irregular/);
  assert.doesNotMatch(j.answer,/\b11 cm\b/);
  assert.doesNotMatch(j.answer,/filled with clear fluid/);
+ assert.doesNotMatch(j.answer,/fluid-filled cysts/);
+ assert.doesNotMatch(j.answer,/benign or malignant process/);
  assert.doesNotMatch(j.answer,/areas are firm/);
  assert.doesNotMatch(j.answer,/necrosis present/);
  assert.ok(j.removed_unsupported_claim_categories.includes('physical_dimensions'));
