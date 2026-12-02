@@ -71,10 +71,10 @@ function caseIdFromQR(input){
 async function handleQR(text){
  try{
   const id=caseIdFromQR(text);
-  if(S.image&&(S.manual.length||S.regions.some(r=>r.status!=='Pending'))&&!confirm('Opening another specimen will discard unsaved annotations. Continue?'))return;
   $('specimenSelect').value=id;
-  stopQR();$('qrDialog').close();
-  show('capture');await M.openSelected();M.toast('Opened sourced public specimen '+id+'.');
+  const loaded=await M.openSelected();
+  if(!loaded){$('qrFeedback').textContent='Case change was cancelled or the image could not be opened.';return;}
+  stopQR();$('qrDialog').close();show('capture');M.toast('Opened sourced public specimen '+id+'.');
  }catch(e){$('qrFeedback').textContent=e.message;}
 }
 async function tickQR(){
