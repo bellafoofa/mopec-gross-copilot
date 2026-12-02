@@ -158,9 +158,10 @@ export async function ask(request,env,fetcher=fetch,{focused=false,overview=fals
   const source=String(input?.source||'User-provided public research image').slice(0,180).replace(/[\r\n]/g,' ');
   const renalContext=/\b(kidney|kidneys|renal|nephrectomy)\b/i.test(source);
   const contextQuery=renalContext?question+' kidney':question;
-  let guides=retrieveGuides(contextQuery);
+  const priorMorphology=typeof input?.preliminary_analysis?.morphology==='string'?input.preliminary_analysis.morphology.slice(0,600):'';
+  let guides=retrieveGuides(contextQuery+(renalContext&&/\b(cyst|cysts|cystic|polycystic)\b/i.test(priorMorphology)?' cystic kidney':''));
   if(overview&&renalContext){const selected=['renal-cystic-genereviews','renal-cystic-differential','renal-gross-review','renal-oncocytoma-review','uchicago-renal-neoplastic'];guides=selected.map(id=>GUIDES.find(g=>g.id===id)).filter(Boolean);}
-  if(focused)guides=guides.filter(g=>g.evidence_type==='source_summary');
+  if(focused){guides=guides.filter(g=>g.evidence_type==='source_summary');if(renalContext&&image&&!guides.length&&/\b(image|specimen|findings?|interpret|describe|diagnosis|thoughts)\b/i.test(question))guides=['renal-cystic-genereviews','renal-cystic-differential','renal-gross-review','renal-oncocytoma-review'].map(id=>GUIDES.find(g=>g.id===id)).filter(Boolean);}
   const citations=guides.map((g,i)=>({id:g.id,reference_number:i+1,title:g.title,source_url:g.source_url,scope:g.evidence_type==='source_summary'?'Expert-authored source · research summary, not local SOP':'LTU student research draft; not clinically approved'}));
   // A model's verbal percentage is not a calibrated probability.
   // Respond deterministically to confidence-calibration questions rather than requesting a made-up number.
