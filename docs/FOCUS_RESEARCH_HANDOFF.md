@@ -31,7 +31,7 @@ Mopec mentioned a **potential** 40–70% reduction in annotation effort as a spo
 - Manual distance tools report pixels until an operator calibrates a known ruler segment; camera perspective and physical calibration accuracy are not machine verified.
 - Cloud research models are user-triggered; the default **Quick preview** uses existing Cloudflare Mistral Small 3.1; an optional Qwen 3.8 27B alternative is behind More. Exact model ID and elapsed time are captured. The model never supplies validated diagnostic confidence.
 - Clippy answers text and image questions using a research LLM, can include image data when authorized, and links to LTU student draft references where available. Current source retrieval is a limited local draft library, **not Ashlyn's production RAG, not Mopec SOP approval, not CAP-licensed corpus**. User evaluation feedback is exportable.
-- Review & export produces normalized region coordinates, image source, screen measurements, unreviewed/accepted/rejected/replaced regions, QC and model details, and explicit research status. No clinical signoff or patient identifiers.
+- Review & export produces normalized region coordinates, image source, screen measurements, unreviewed/accepted/rejected/replaced regions, QC and model details, and explicit research status. In Dataset & validation, an **Export manual mask PNG** action rasterizes accepted manual polygons at the original image dimensions as a binary white-target/black-background candidate mask (browser-size limit 16 megapixels). **It is not ground truth until independently expert reviewed and matched to the source image.** No clinical signoff or patient identifiers.
 
 ## 4. What a confidence score would *really* require
 
@@ -49,7 +49,7 @@ Never call a language model's self-assigned `visual_support_pct` the probability
 
 ## 5. Ground truth and model training — implemented offline tooling
 
-The website exports **candidate research annotations**. To actually train a segmentation baseline using permitted data, follow an authorized offline pipeline. No patient data or proprietary dataset is bundled with the repo.
+The website exports **candidate research annotations and operator-accepted manual binary masks**. It does not verify professional credentials or convert a proposed AI bounding box into an expert mask. To actually train a segmentation baseline using permitted data, follow an authorized offline pipeline. No patient data or proprietary dataset is bundled with the repo.
 
 1. Obtain approved images + expert-generated binary masks for one specific gross-photo task. Record individual rights to annotate, train and demo. Ensure institutional de-identification and provider permissions.
 2. Make a JSON manifest with unique anonymous `case_id`, `organ`, `image`, `mask`, `source_url`, `license`, `expert_review: reviewed`, `deidentified_verified: true`. Do not mix images from the same specimen across train, validation, test.
@@ -58,7 +58,7 @@ The website exports **candidate research annotations**. To actually train a segm
 4. Install PyTorch, NumPy, Pillow in an approved research environment, then train a **small U-Net from scratch** on this one binary task:
    `python training/train_unet_baseline.py data/checked_manifest.json --root data --task "kidney foreground" --out output/research_unet.pt --epochs 15`
    The script now rechecks each image/mask SHA-256 before fitting, selects on validation Dice and reports held-out test metrics. A checkpoint and JSON report are created only after actual training with a complete verified manifest. This is *not* a trained SAM/MedSAM model and cannot be assumed to perform well.
-5. A separate full-resolution mask comparison tool is `training/evaluate_segmentation_v22.py`. The website's imported-reference mask preview can be resampled; offline measurement should be preferred for any formal report.
+5. A separate full-resolution mask comparison tool is `training/evaluate_segmentation_v22.py`. The website's imported-reference mask preview can be resampled; offline measurement should be preferred for any formal report. To add exported manual masks to the training manifest, independently review every mask against the exact source image, confirm class definitions and file dimensions, record true reviewer provenance and rights, and only then mark expert_review as reviewed.
 6. A future specialized deployment to Mopec hardware needs model-serving API, authentication, dataset governance and training validation. Current web app does **not** load PyTorch checkpoints, upload masks to a training service or run training in the browser.
 
 ## 6. Objective 2 / Clippy evidence and improvement
