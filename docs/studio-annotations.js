@@ -82,21 +82,18 @@ function segmentFromSeed(p,tolerance){
  average.forEach((_,i)=>average[i]/=seeds);
  const visited=new Uint8Array(w*h),mask=new Uint8Array(w*h),queue=new Int32Array(w*h);
  let head=0,tail=0,count=0,exceeded=false;
- queue[tail++]=sy*w+sx;
+ queue[tail++]=sy*w+sx;visited[sy*w+sx]=1;
  while(head<tail){
-  const at=queue[head++];if(visited[at])continue;visited[at]=1;
+  const at=queue[head++];
   const x=at%w,y=(at/w)|0,off=at*4;
   const dr=rgba[off]-average[0],dg=rgba[off+1]-average[1],db=rgba[off+2]-average[2];
   const error=Math.sqrt(.9*dr*dr+1.1*dg*dg+db*db);
   if(error>tolerance*1.7)continue;
   mask[at]=1;count++;
   if(count>w*h*.55){exceeded=true;break;}
-  if(x>0&&!visited[at-1])queue[tail++]=at-1;
-  if(x<w-1&&!visited[at+1])queue[tail++]=at+1;
-  if(y>0&&!visited[at-w])queue[tail++]=at-w;
-  if(y<h-1&&!visited[at+w])queue[tail++]=at+w;
-  // Four-connected neighbors, visited when popped; duplicates can grow beyond capacity.
-  if(tail>queue.length-5)break;
+  for(const near of [x>0?at-1:-1,x<w-1?at+1:-1,y>0?at-w:-1,y<h-1?at+w:-1]){
+    if(near>=0&&!visited[near]){visited[near]=1;queue[tail++]=near;}
+  }
  }
  if(exceeded||count<10){M.toast('Seed selection is too broad or too small. Try a different seed or tolerance.');return;}
  const layer=document.createElement('canvas');layer.width=w;layer.height=h;
