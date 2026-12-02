@@ -5,10 +5,10 @@
 <meta name="description" content="Mopec gross pathology research workstation. Public images only, human-reviewed annotations.">
 <title>Mopec · CaptureDX | Insight Workstation</title>
 <link rel="stylesheet" href="/focus.css?v=1.8">
-<link rel="stylesheet" href="/insight.css?v=2.4">
-<script src="/insight-base.js?v=2.4" defer></script>
+<link rel="stylesheet" href="/insight.css?v=2.5">
+<script src="/insight-base.js?v=2.5" defer></script>
 <script src="/vendor/jsQR-1.4.0.js" defer></script>
-<script src="/insight-extra.js?v=2.4" defer></script>
+<script src="/insight-extra.js?v=2.5" defer></script>
 </head>
 <body>
 <div class="app" id="app">
@@ -24,13 +24,13 @@
 <div class="app-interior">
   <nav class="left-nav" id="leftNav" aria-label="Workstation navigation">
     <div class="nav-group-title">Specimen workspace</div>
-    <button type="button" data-view="capture" class="nav-link active"><span class="nav-icon"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg></span> Capture & review</button>
+    <button type="button" data-view="capture" class="nav-link active"><span class="nav-icon"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg></span> Capture</button>
     <button type="button" data-view="quality" class="nav-link"><span class="nav-icon"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 5 8 8 9 3-1 8-4 8-9V6z"/><path d="m8 12 3 3 5-6"/></svg></span> Image quality</button>
     <button type="button" data-view="preprocess" class="nav-link"><span class="nav-icon"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3v18M12 3v18M19 3v18"/><path d="M2 8h6M9 16h6M16 10h6"/></svg></span> Image adjustments</button>
-    <button type="button" data-view="vision" class="nav-link"><span class="nav-icon"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/><circle cx="12" cy="12" r="4"/><path d="m15 15 3 3"/></svg></span> AI analysis</button>
-    <button type="button" data-view="review" class="nav-link"><span class="nav-icon"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h10l4 4v14H5zM14 3v5h5M8 12h8M8 16h8"/></svg></span> Review & export</button><details id="researchNav" class="research-nav"><summary>Research studio</summary>
+    <button type="button" data-view="vision" class="nav-link"><span class="nav-icon"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/><circle cx="12" cy="12" r="4"/><path d="m15 15 3 3"/></svg></span> AI findings</button>
+    <button type="button" data-view="review" class="nav-link"><span class="nav-icon"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h10l4 4v14H5zM14 3v5h5M8 12h8M8 16h8"/></svg></span> Document & export</button><details id="researchNav" class="research-nav"><summary>Research studio</summary>
     <a class="nav-link reference-lab-link" href="/reference-lab.html" target="_blank" rel="noopener"><span class="nav-icon"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h8l1 2 1-2h8v15h-8l-1 1-1-1H3zM12 7v13M6 9h3m-3 4h3m6-4h3m-3 4h3"/></svg></span> Reference lab ↗</a>
-    <button type="button" data-view="dataset" class="nav-link"><span class="nav-icon"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></svg></span> Dataset quality</button>
+    <button type="button" data-view="dataset" hidden class="nav-link"><span class="nav-icon"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></svg></span> Dataset quality</button>
     <button type="button" data-view="reference" class="nav-link"><span class="nav-icon"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v16H4zM8 3h8v4H8zM8 13l3 3 5-6"/></svg></span> Reference annotations</button>
     </details>
     <div class="nav-group-title">Resources</div>
@@ -117,9 +117,9 @@
       <div id="qualityDetails" class="quality-details">Checks: focus proxy, bright/dark clipping, lighting uniformity, resolution. Technical flags require review.</div>
       <div class="control-row"><label><input type="checkbox" id="showQualityRegions"> Highlight potential glare</label></div>
       <div class="inspector-rule"></div>
-      <h3>Visual review</h3><p class="subtext">Before retaining the image, check focus, lighting, framing, scale and orientation.</p><label class="checkline"><input id="qcVisualConfirm" type="checkbox"> I inspected the original photograph.</label>
+      <h3>Visual review</h3><p class="subtext">Before retaining the image, check focus, lighting, framing, scale and orientation.</p><label class="checkline" hidden><input id="qcVisualConfirm" type="checkbox"> Visual inspection</label>
       <p class="subtext">Retain the original photo; do not silently delete or replace source images.</p>
-      <div class="stack-buttons"><button type="button" data-qc-decision="accepted">Retain image</button><button type="button" data-qc-decision="retake">Request recapture</button><button type="button" data-qc-decision="excluded">Flag for research exclusion</button></div>
+      <div class="stack-buttons"><button type="button" data-qc-decision="accepted">Inspected · retain image</button><button type="button" data-qc-decision="retake">Request recapture</button><button type="button" data-qc-decision="excluded" hidden>Flag for research exclusion</button></div>
       <div class="field"><label for="qualityNote">Reason / review note</label><textarea id="qualityNote" rows="3" placeholder="Glare over tissue, incomplete view, etc."></textarea></div>
       <small id="qualityDisposition">No reviewer decision recorded.</small>
     </div>
@@ -128,8 +128,8 @@
       <div class="field"><label for="brightness">Brightness <output id="brightnessVal">0</output></label><input type="range" id="brightness" min="-45" max="45" value="0"></div>
       <div class="field"><label for="contrast">Contrast <output id="contrastVal">100%</output></label><input type="range" id="contrast" min="70" max="150" value="100"></div>
       <div class="field"><label for="saturation">Color intensity <output id="saturationVal">100%</output></label><input type="range" id="saturation" min="70" max="140" value="100"></div>
-      <div class="control-row"><label><input type="checkbox" id="previewProcessed" checked> Show adjusted preview</label></div>
-      <div class="control-row"><label><input type="checkbox" id="useProcessedForAI"> Analyze adjusted image (explicit)</label></div>
+      <div class="control-row" hidden><label><input type="checkbox" id="previewProcessed" checked> Show adjusted preview</label></div>
+      <details><summary>Advanced analysis input</summary><div class="control-row"><label><input type="checkbox" id="useProcessedForAI"> Analyze adjusted image instead of original</label></div></details>
       <div class="stack-buttons"><button id="resetAdjustments">Restore original view</button><button id="compareOriginal" type="button">Hold to compare original</button></div>
       <div class="quality-status" id="preprocessStatus">Original stored unchanged</div>
       <p class="subtext">Filters cannot restore missing tissue information or fix out-of-focus acquisition. Recapture is preferable when essential detail is lost.</p>
@@ -168,14 +168,14 @@
       <p class="subtext">The website collects training candidates. Model fitting and clinical validation require an approved compute/data environment.</p>
     </div>
     <div class="inspector-view" data-inspector="review" hidden>
-      <p class="tool-intro">Inspect annotations, quality decisions and provenance before creating a handoff.</p>
+      <p class="tool-intro">Review observations, measurements and specimen details before creating a draft handoff.</p>
       <div id="reviewSnapshot" class="quality-details">Open and review an image.</div>
-      <button class="action-wide" id="reviewAndExport">Review & export case</button>
+      <button class="action-wide" id="grossDraft">Gross description & section log</button><button class="action-wide secondary" id="saveAnnotated">Export reviewed image (PNG)</button><button class="action-wide secondary" id="reviewAndExport">Export structured record (JSON)</button>
       <button class="action-wide secondary" id="reviewRegions">Show region decisions</button>
     </div>
     <div class="inspector-view" data-inspector="resources" hidden>
       <p class="tool-intro">University pathology manuals, peer-reviewed renal pathology and research methods. External resources are not local clinical SOPs.</p>
-      <div class="source-list" id="referenceResources"></div>
+      <div class="source-list"><a href="https://www.cap.org/protocols-and-guidelines/cancer-protocols/current-cancer-protocols/" target="_blank" rel="noopener noreferrer"><strong>CAP · Current cancer protocols</strong><small>Official source; use the applicable institution-approved version.</small></a></div><div class="source-list" id="referenceResources"></div>
       <p class="subtext">No CAP/AAPA copyrighted protocol is embedded into AI context without authorization. Use institution-approved versions for clinical instructions.</p>
     </div>
   </div>
@@ -191,7 +191,7 @@
       <div id="qcSummary" class="summary" hidden></div>
       <div id="modelSummary" class="summary" hidden></div>
       <div class="list-heading"><h3>Regions <span id="regionCount" class="count"></span></h3><button class="text-button" type="button" id="reviewBtn">Review & export</button></div>
-      <div class="finding-controls"><label><input id="isolateBox" type="checkbox"> Selected only</label><label><input id="showBoxLabels" type="checkbox" checked> Labels</label><button type="button" id="rerunAnalysis" class="text-button" hidden>Run again</button><button type="button" id="compareReference" class="button subtle" hidden>Compare reference</button></div><div id="regionsList" class="regions-list"><p class="muted">Select Analyze image or draw an outline to begin.</p></div>
+      <div class="finding-controls"><label><input id="isolateBox" type="checkbox"> Selected only</label><label><input id="showBoxLabels" type="checkbox" checked> Labels</label><label><input id="allLabels" type="checkbox"> All names</label><div class="finding-step"><button id="previousFinding" type="button" aria-label="Previous finding">‹</button><span id="findingPosition" aria-live="polite">0 findings</span><button id="nextFinding" type="button" aria-label="Next finding">›</button></div><button type="button" id="rerunAnalysis" class="text-button" hidden>Run again</button><button type="button" id="compareReference" class="button subtle" hidden>Compare reference</button></div><div id="regionsList" class="regions-list"><p class="muted">Select Analyze image or draw an outline to begin.</p></div>
       <div class="panel-footnote">AI suggestions are unvalidated. Human review is required. A gross photo alone does not establish a diagnosis.</div>
     </section>
     <section id="chatView" class="chat-view" hidden>
@@ -199,7 +199,7 @@
         <div class="chat-intro"><strong>Ask Insight</strong><p>Ask about this photograph, a measurement or how to use a tool.</p></div>
       </div>
       <form id="chatForm" class="chat-entry">
-        <div class="chat-context-row"><label><input type="checkbox" id="includeImage" checked> Include image</label><span id="chatModel" hidden>Research AI</span></div>
+        <div class="chat-context-row"><label><input type="checkbox" id="includeImage" checked> Include image</label><button id="regionContext" class="text-button" type="button" hidden>Remove region</button><span id="chatModel" hidden>Research AI</span></div>
         <div class="chat-entry-row"><textarea id="chatInput" rows="2" maxlength="650" placeholder="Ask Insight about this specimen…" aria-label="Ask Insight"></textarea><button type="submit" id="sendBtn" class="send-button" aria-label="Send question"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 3 18 9-18 9 4-9zM7 12h14"/></svg></button><button type="button" id="cancelChat" class="button subtle" hidden>Cancel</button></div>
         <div class="chat-privacy">Research only · Verify findings and references.</div>
       </form>
@@ -222,14 +222,14 @@
 <div class="dialog-content">
 <p>Scan a demo case QR, or enter its identifier below. This research build is not connected to hospital records.</p>
 <video id="qrVideo" playsinline muted autoplay hidden></video>
-<div class="action-row"><button id="startQrCamera" class="button strong">Start QR camera</button><button id="stopQrCamera" class="button subtle">Stop camera</button></div>
+<div class="action-row"><button id="startQrCamera" class="button strong">Start QR camera</button><button id="stopQrCamera" class="button subtle" hidden>Stop camera</button></div>
 <div class="field"><label for="qrManual">Scanner/keyboard entry</label><input id="qrManual" placeholder="DEMO:kidney-cysts" autocomplete="off"></div>
 <div class="action-row"><button class="button strong" id="resolveQr">Load permitted demo case</button></div>
 <p class="subtext" id="qrStatus">Camera scanning uses browser support where available. A USB scanner can enter the code in the field above.</p>
-<div class="inspector-rule"></div><h3>Sample QR for practice</h3>
+<details><summary>Practice QR</summary>
 <p>Practice identifier for the in-app scanner.</p>
 <div id="demoQr" class="demo-qr" aria-label="QR code for DEMO:kidney-cysts"></div>
-<button id="downloadDemoQr" type="button" class="button subtle">Save sample QR</button>
+<button id="downloadDemoQr" type="button" class="button subtle">Save sample QR</button></details>
 </div></dialog>
 <button id="assistantDock" class="assistant-dock" type="button" aria-label="Open Mopec Insight"><svg class="tool-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v13H9l-5 4z"/><path d="M8 8h8m-8 4h5"/></svg> Insight</button>
 </div>
