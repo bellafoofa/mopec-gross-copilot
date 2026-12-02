@@ -28,6 +28,7 @@ jobs:
           node --check docs/workstation-boot.js
           node --check docs/practice-v22.js
           node --check docs/classic-v21-v22.js
+          node --check docs/workstation-core-v22.js
           node --check docs/workstation-analysis-v22.js
           node --check docs/workstation-chat-v22.js
           node --check docs/workstation-workflow-v22.js
