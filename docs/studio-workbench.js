@@ -27,7 +27,7 @@ function drawLargeQC(){
 function showQualityOverlay(show){qualityVisible=Boolean(show);drawLargeQC();}
 
 function resetForImage(){
- quality=null;qualityDecision='Needs review';qualityVisible=false;drawLargeQC();
+ quality=null;qualityDecision='Needs review';S.qualityScreen=null;S.imageDisposition='Needs review';qualityVisible=false;drawLargeQC();
  if(!S.entry?.derived){original=S.image?{image:S.image,meta:S.entry}:null;processedHistory=[];}
  transform={brightness:100,contrast:100,saturation:100,rotate:0,cropLeft:0,cropTop:0,cropRight:0,cropBottom:0};
 }
@@ -71,7 +71,7 @@ function localQuality(){
   methods:'resized grayscale, clipped-pixel fraction, Laplacian variance, 6x6 tile screening',
   clinical_thresholds_validated:false,
   not_detected:['true physical sharpness','specimen identity','camera calibration','orientation','obstruction type','diagnosis']};
- S.qcStatus=quality;
+ S.qcStatus=quality;S.qualityScreen=quality;
  return quality;
 }
 function drawQualityMap(){
@@ -122,7 +122,7 @@ function wireQuality(){
  $('qualityReview')?.addEventListener('click',()=>{if(!quality)return M.toast('Run image inspection first.');M.openResults();});
  $('qualityDisposition')&&( $('qualityDisposition').value=qualityDecision );
  $('qualitySave')?.addEventListener('click',()=>{qualityDecision=$('qualityDisposition').value;
-   if(quality){quality.decision=qualityDecision;quality.reviewerNote=$('qualityNote').value.trim().slice(0,700);}
+   if(quality){quality.decision=qualityDecision;quality.reviewerNote=$('qualityNote').value.trim().slice(0,700);}S.imageDisposition=qualityDecision;
    M.toast('Image disposition saved in session. No source image was deleted.');
  });
  $('toPreprocess')?.addEventListener('click',()=>window.MopecStudioNav?.show('preprocess'));
