@@ -204,7 +204,20 @@ export default {
    const url=new URL(request.url);
    // Side-by-side PA research preview: Qwen runs ONLY on the v19 routes.
    // Keep the existing /api/* model and research UI unchanged.
-   if(url.pathname.startsWith('/api/v19/')){
+   if(url.pathname.startsWith('/api/v22/')){
+      const previewEnv={...env,CLIPPY_PROVIDER:'cloudflare',WORKERS_AI_MODEL_OVERRIDE:V19_QWEN_MODEL};
+      if(url.pathname==='/api/v22/health'){
+        if(request.method!=='GET')return json({error:'GET required'},405);
+        const cfg=modelConfig(previewEnv);
+        return json({configured:cfg.configured,provider:'Cloudflare Workers AI · Qwen',model:cfg.model,model_mode:cfg.name,
+          structured_output_requested:true,clinical_accuracy_verified:false,ground_truth_masks_available:false,
+          scope:'public/synthetic LTU classroom research',free_allocation_limited:true});
+      }
+      if(url.pathname==='/api/v22/vision')return vision(request,previewEnv,fetch,{allowNarrativeFallback:true});
+      if(url.pathname==='/api/v22/ask')return ask(request,previewEnv);
+      return json({error:'Unknown v22 research route'},404);
+    }
+    if(url.pathname.startsWith('/api/v19/')){
      const previewEnv={...env,CLIPPY_PROVIDER:'cloudflare',WORKERS_AI_MODEL_OVERRIDE:V19_QWEN_MODEL};
      if(url.pathname==='/api/v19/health'){
        if(request.method!=='GET')return json({error:'GET required'},405);
