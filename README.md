@@ -1,3 +1,17 @@
+## Mopec Insight — revised CaptureDX-style workstation (December 2026)
+
+**Live web app:** https://mopec-gross-copilot.isabellachandler169.workers.dev/insight.html
+
+The current desktop/iPad/phone interface restores the familiar **flat CaptureDX navigation**, includes a persistent **Mopec Insight** assistant, and separates capture/QR intake, image QC, non-destructive preprocessing, classification, detection, segmentation, dataset review, reference-standard/training review, and research exports. Older versions remain available.
+
+**Evidence and complete engineering handoff:** [Insight evidence plan](docs/INSIGHT_EVIDENCE_PLAN.md). This documents expert reference standards, dataset rights, human review, clinical accuracy and confidence-scoring validation, test limitations, and planned Mopec integration.
+
+**Public sandbox limitation:** This application is not an approved medical device or hospital information system. No patient-identifying or restricted Mopec images, records or protocols should be entered. Cloud image analysis is restricted to public/synthetic or expressly authorized images. Model-generated findings are preliminary, and source image titles are not expert segmentation masks. There is no live LIS/EPIC/RAG integration or automatic safe self-training.
+
+**QR compatibility:** Browser-native BarcodeDetector is used where available, with local Apache-2.0 [jsQR](docs/vendor/jsQR-LICENSE.txt) fallback for iPad Safari. Only explicit **DEMO:** source IDs are resolved.
+
+---
+
 # Mopec Specimen Review Workstation
 
 **Live site:** https://mopec-gross-copilot.isabellachandler169.workers.dev/
