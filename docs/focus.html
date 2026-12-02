@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f6f7f7">
+<meta name="description" content="Mopec gross pathology research workstation. Public images only, human-reviewed annotations.">
+<title>Mopec · Gross Copilot — Focus</title>
+<link rel="stylesheet" href="/focus.css?v=1.0">
+<script src="/focus.js?v=1.0" defer></script>
+</head>
+<body>
+<div class="app" id="app">
+<header class="topbar">
+  <div class="brand" aria-label="Mopec"><span class="brand-mark" aria-hidden="true">◢</span><strong>Mopec</strong><span class="brand-sep"></span><span class="brand-sub">Gross Copilot</span></div>
+  <div class="topbar-spacer"></div>
+  <span class="research-pill" title="Student software, not approved for patient care">Research prototype</span>
+  <button id="helpBtn" class="icon-button" type="button" aria-label="Help" title="Help">?</button>
+  <button id="clippyBtn" type="button" class="button clippy-button" aria-expanded="false" aria-controls="sidePanel"><span class="paperclip-icon" aria-hidden="true">⌘</span> Ask Clippy</button>
+</header>
+<div class="casebar">
+  <div class="case-header">
+    <div class="case-eyebrow">SPECIMEN IMAGE</div>
+    <h1 id="caseName">No image selected</h1>
+    <div id="caseSource" class="case-source">Select a public image or import an authorized research image</div>
+  </div>
+  <div class="case-tools">
+    <label for="specimenSelect" class="sr-only">Choose specimen</label>
+    <select id="specimenSelect" class="control-select" aria-label="Choose a public specimen"><option value="">Loading public images…</option></select>
+    <button id="openBtn" type="button" class="button subtle">Open image</button>
+    <input id="fileInput" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+    <button id="moreBtn" type="button" class="icon-button more" aria-haspopup="true" aria-expanded="false" aria-controls="moreMenu" title="More options">···</button>
+    <div id="moreMenu" class="menu" hidden role="menu">
+      <button type="button" role="menuitem" data-menu="source">Image source & privacy</button>
+      <button type="button" role="menuitem" data-menu="training">Dataset & validation</button>
+      <button type="button" role="menuitem" data-menu="export">Export annotations</button>
+      <button type="button" role="menuitem" data-menu="help">Help & keyboard shortcuts</button>
+    </div>
+  </div>
+</div>
+<div class="toolbar" role="toolbar" aria-label="Specimen image controls">
+  <div class="tool-group">
+    <button class="tool active" data-tool="move" aria-pressed="true" type="button">Pan</button>
+    <button class="tool" data-tool="polygon" aria-pressed="false" type="button">Outline</button>
+    <button class="tool" data-tool="measure" aria-pressed="false" type="button">Measure</button>
+    <button class="tool" id="undoBtn" type="button" title="Undo last outline point or measurement">Undo</button>
+  </div>
+  <span class="tool-divider"></span>
+  <div class="tool-group quality-controls">
+    <button id="qcBtn" class="button subtle" type="button">Check quality</button>
+    <button id="aiBtn" class="button strong" type="button"><span class="ai-dot"></span> Analyze image</button>
+    <button id="cancelAiBtn" class="button subtle" type="button" hidden>Cancel</button>
+  </div>
+  <div class="toolbar-right">
+    <button id="resultsBtn" class="button minimal" type="button" aria-expanded="false">Results <span id="resultsCount"></span></button>
+    <button id="fitBtn" class="button minimal" type="button">Fit</button>
+  </div>
+</div>
+<div class="main-shell" id="mainShell">
+  <main class="workspace" id="workspace">
+    <section class="image-stage" id="imageStage" aria-label="Image review">
+      <div id="emptyState" class="empty-state">
+        <div class="empty-illustration" aria-hidden="true"><svg viewBox="0 0 140 116" width="116"><rect x="14" y="18" width="112" height="80" rx="8" fill="none" stroke="currentColor" stroke-width="4"/><circle cx="45" cy="42" r="8" fill="none" stroke="currentColor" stroke-width="4"/><path d="m22 89 31-26 22 17 20-24 24 33" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/></svg></div>
+        <h2>Open a specimen image</h2><p>Start with an attributed public gross photograph.</p>
+        <button id="emptyOpenBtn" type="button" class="button strong">Open public specimen</button>
+      </div>
+      <canvas id="imageCanvas" aria-label="Gross specimen image with editable annotations" tabindex="0"></canvas>
+      <div class="stage-top" id="imageContext" hidden><span id="imageBadge"></span></div>
+      <div class="stage-bottom" id="stageTools" hidden>
+        <span id="measureHint" class="stage-hint"></span>
+        <div class="zoom-group">
+          <button type="button" id="zoomOut" aria-label="Zoom out">−</button>
+          <span id="zoomLabel">100%</span>
+          <button type="button" id="zoomIn" aria-label="Zoom in">+</button>
+        </div>
+      </div>
+    </section>
+    <div class="underbar" role="status" aria-live="polite">
+      <div class="underbar-main"><span class="status-point"></span><span id="statusText">No image loaded</span></div>
+      <div id="underbarRight" class="underbar-meta">No patient data · research only</div>
+    </div>
+  </main>
+  <aside id="sidePanel" class="side-panel" aria-label="Results and Clippy" hidden>
+    <div class="panel-head"><div><div class="panel-kicker" id="panelKicker">REVIEW</div><h2 id="panelTitle">Results</h2></div><button class="icon-button" type="button" id="closePanel" aria-label="Close panel">×</button></div>
+    <section id="resultsView" class="panel-body">
+      <div id="qcSummary" class="summary" hidden></div>
+      <div id="modelSummary" class="summary" hidden></div>
+      <div class="list-heading"><h3>Regions <span id="regionCount" class="count"></span></h3><button class="text-button" type="button" id="reviewBtn">Review & export</button></div>
+      <div id="regionsList" class="regions-list"><p class="muted">Select Analyze image or draw an outline to begin.</p></div>
+      <div class="panel-footnote">AI suggestions are unvalidated. Human review is required. A gross photo alone does not establish a diagnosis.</div>
+    </section>
+    <section id="chatView" class="chat-view" hidden>
+      <div class="chat-scroll" id="chatMessages" aria-live="polite">
+        <div class="chat-intro">Ask about the image, visible structures, image quality, or research references. Answers are not approved clinical SOPs.</div>
+      </div>
+      <form id="chatForm" class="chat-entry">
+        <div class="chat-context-row"><label><input type="checkbox" id="includeImage" checked> Include image</label><span id="chatModel">Research AI</span></div>
+        <div class="chat-entry-row"><textarea id="chatInput" rows="2" maxlength="650" placeholder="Ask Clippy…" aria-label="Ask Clippy"></textarea><button type="submit" id="sendBtn" class="send-button" aria-label="Send question">➤</button></div>
+        <div class="chat-privacy">Public/approved research images only. Source guidance may be a student draft.</div>
+      </form>
+    </section>
+  </aside>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<dialog id="dialog" class="modal" aria-labelledby="dialogTitle"><div class="dialog-head"><h2 id="dialogTitle">Details</h2><button id="closeDialog" class="icon-button" aria-label="Close dialog">×</button></div><div id="dialogContent" class="dialog-content"></div></dialog>
+</div>
+</body></html>
