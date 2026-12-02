@@ -300,4 +300,6 @@ html[data-theme=dark] :is(.nav-link.active,.tool.active,.feedback-row button[ari
  .side-panel:not([hidden]){z-index:60;height:min(75dvh,720px);max-height:75dvh}.chat-entry textarea{font-size:16px}.assistant-dock{bottom:47px;right:9px;min-height:44px;font-size:14px;background:#315b6a;border-radius:4px!important}.stage-hint{font-size:12px}.zoom-group button{min-width:42px;height:44px}.nav-link{font-size:15px}.left-nav{width:230px}.modal{max-width:calc(100vw - 18px)}
  #emptyState{padding:12px 20px}#emptyState h2{font-size:19px}#emptyState p{font-size:13px}
 }
-@media(max-width:390px){.quality-controls .button,.toolbar-right .button{padding:5px 6px;font-size:12px}.toolbar-right #layersBtn{display:none}.brand-sub{font-size:11px}}
+@media(max-width:390px){.quality-controls .button,.toolbar-right .button{padding:5px 6px;font-size:12px} .toolbar-right #layersBtn{display:inline-flex}.brand-sub{font-size:11px}}
+
+@media(max-width:480px){.toolbar-right{margin-left:0;flex:1 1 auto;justify-content:flex-end}.quality-controls{flex:1 1 auto}.toolbar-right .button{min-height:40px}.case-tools #moreBtn{flex:0 0 42px}.inspector:not([hidden]){height:58dvh}.feedback-row button{min-height:44px}}
