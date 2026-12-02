@@ -5,10 +5,10 @@
 <meta name="description" content="Mopec gross pathology research workstation. Public images only, human-reviewed annotations.">
 <title>Mopec · CaptureDX | Insight Workstation</title>
 <link rel="stylesheet" href="/focus.css?v=1.8">
-<link rel="stylesheet" href="/insight.css?v=2.2">
-<script src="/insight-base.js?v=2.2" defer></script>
+<link rel="stylesheet" href="/insight.css?v=2.3">
+<script src="/insight-base.js?v=2.3" defer></script>
 <script src="/vendor/jsQR-1.4.0.js" defer></script>
-<script src="/insight-extra.js?v=2.2" defer></script>
+<script src="/insight-extra.js?v=2.3" defer></script>
 </head>
 <body>
 <div class="app" id="app">
@@ -29,6 +29,7 @@
     <button type="button" data-view="preprocess" class="nav-link"><span class="nav-icon">◫</span> Image adjustments</button>
     <button type="button" data-view="vision" class="nav-link"><span class="nav-icon">◎</span> AI analysis</button>
     <button type="button" data-view="review" class="nav-link"><span class="nav-icon">≡</span> Review & export</button><details id="researchNav" class="research-nav"><summary>Research studio</summary>
+    <a class="nav-link reference-lab-link" href="/reference-lab.html" target="_blank" rel="noopener"><span class="nav-icon">▤</span> Reference lab ↗</a>
     <button type="button" data-view="dataset" class="nav-link"><span class="nav-icon">▦</span> Dataset quality</button>
     <button type="button" data-view="reference" class="nav-link"><span class="nav-icon">✓</span> Reference annotations</button>
     </details>
@@ -147,7 +148,7 @@
       <div class="subtext" id="classificationStatus">Clinical diagnosis is not established by a gross photograph.</div></details>
     </div>
     <div class="inspector-view" data-inspector="dataset" hidden>
-      <p class="tool-intro">Check a research dataset manifest for missing metadata, rights and case overlap. This does not verify the image files themselves.</p>
+      <p class="tool-intro">For kidney-first model development, use the Reference lab to inspect actual image files and expert-label records.</p><a class="lab-link" href="/reference-lab.html" target="_blank" rel="noopener">Open reference lab ↗</a><details><summary>Legacy manifest-only audit</summary><p class="subtext">These checks do not verify image bytes, actual diagnoses or annotations.</p>
       <div class="dataset-kpis" id="datasetStats">Catalog ready after load.</div>
       <button class="action-wide" id="datasetAudit">Audit public image catalog</button>
       <div id="datasetChecks" class="quality-details">No audit run.</div>
@@ -155,10 +156,10 @@
       <button class="action-wide secondary" id="auditManifest">Review imported manifest</button>
       <button class="action-wide secondary" id="exportDatasetAudit">Download audit report</button>
       <div class="inspector-rule"></div>
-      <h3>Source collections</h3><div id="datasetSources" class="source-list"></div>
+      <h3>Source collections</h3><div id="datasetSources" class="source-list"></div></details>
     </div>
     <div class="inspector-view" data-inspector="reference" hidden>
-      <p class="tool-intro">Compare candidate outlines with independent reference masks. Export records for later model development; this page does not train a model.</p>
+      <p class="tool-intro">Compare a candidate box against an independent reference in the Reference lab, or use the existing mask comparison below. No model is trained in this browser.</p><a class="lab-link" href="/reference-lab.html#compare" target="_blank" rel="noopener">Compare reference boxes ↗</a>
       <div id="referenceState" class="quality-status">No independent reference loaded</div>
       <div class="stack-buttons"><button id="openTrainingDialog">Reference-mask review & export</button><button id="downloadHandoff">Download case handoff JSON</button></div>
       <div class="inspector-rule"></div>
