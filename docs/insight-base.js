@@ -6,7 +6,7 @@ const edits=[],redoes=[];
 let editImage=null;
 function snapshot(withMask=false){const fields=['drawing','measuring','measurements','manual','regions','selected','replacingId','mmPerPixel','scaleVerified','calibrationRecord'];const data={};for(const f of fields)data[f]=state[f]===undefined?null:JSON.parse(JSON.stringify(state[f]));return {data,analysisKey:state.analysisKey,mask:withMask?window.MopecInsightBridge?.snapshotMask?.():undefined,withMask};}
 function rememberEdit(withMask=false){if(!state.image)return;if(editImage!==state.image){edits.length=redoes.length=0;editImage=state.image;}edits.push(snapshot(withMask));if(edits.length>14)edits.shift();while(edits.filter(x=>x.withMask).length>5)edits.splice(0,edits.findIndex(x=>x.withMask)+1);redoes.length=0;}
-function restoreEdit(entry){const data={...entry.data};if(entry.analysisKey!==state.analysisKey)data.regions=[...data.regions.filter(x=>x.source==='Manual'),...state.regions.filter(x=>x.source!=='Manual')];Object.assign(state,data);if(entry.withMask)window.MopecInsightBridge?.restoreMask?.(entry.mask);renderResults();draw();window.MopecInsightBridge?.refreshOverlay?.();}
+function restoreEdit(entry){const data={...entry.data};if(entry.analysisKey!==state.analysisKey)data.regions=[...data.regions.filter(x=>x.source==='Manual'),...state.regions.filter(x=>x.source!=='Manual')];Object.assign(state,data);if(entry.withMask)window.MopecInsightBridge?.restoreMask?.(entry.mask);renderResults();renderMeasurementList();draw();window.MopecInsightBridge?.refreshOverlay?.();}
 function redo(){if(!redoes.length){toast('Nothing to redo.');return;}const entry=redoes.pop();edits.push(snapshot(entry.withMask));restoreEdit(entry);toast('Edit restored.');}
 
 const state={
@@ -54,9 +54,10 @@ function setPanel(kind){
  resize();
 }
 function openResults(){setPanel('results');renderResults();}
-function currentAnalysisKey(){return state.entry?.id+'|native-v3|'+(state.localizationProfile||'morphology')+'|'+JSON.stringify(state.useProcessedForAI?state.viewAdjustment:null);}
+function currentAnalysisKey(){return state.entry?.id+'|native-v4|'+(state.localizationProfile||'morphology')+'|'+JSON.stringify(state.useProcessedForAI?state.viewAdjustment:null);}
 function analysisCurrent(){return !!state.analysis&&state.analysisKey===currentAnalysisKey();}
 function resetCase(){
+ state.regionSerial={AI:0,M:0};state.measureSerial=0;state.reviewView='assessment';state.linkMeasurement=false;state.measureRegionId=null;state.lastRegionId=null;state.suppressAutoRegion=false;state.selectedMeasurement=null;setReviewView('assessment');
  state.regionContextId=null;state.quantification=null;state.modelComparisons=[];state.grossDoc=null;state.calibrationRecord=null;state.localizationRuns=[];$('localizationAudit').hidden=true;state.calibrating=false;state.calibrationPoints=[];$('regionContext').hidden=true;
  state.isolateBox=false;$('isolateBox').checked=false;$('showBoxLabels').checked=state.layerOptions?.labels!==false;$('compareReference').hidden=true;state.analysisLatencyMs=null;state.analysisTiming=null;$('analysisClock').hidden=true;
  if(state.request)state.request.abort();
@@ -195,7 +196,7 @@ function draw(){
  // Render labels after the boxes, clipped to the viewer and prioritized by selection.
  const occupied=[];ctx.save();ctx.font='600 12px "Segoe UI",sans-serif';ctx.textBaseline='middle';
  labels.sort((a,b)=>Number(b.r.id===state.selected)-Number(a.r.id===state.selected));
- for(const a of labels){const {r,x,y,width,height}=a;const idx=state.regions.filter(v=>v.status!=='Superseded').indexOf(r)+1;const prefix=(r.source==='AI'?'AI ':'M ')+idx;const text=fitLabel(($('allLabels').checked||state.selected===r.id)?prefix+' · '+r.label:prefix,Math.max(25,Math.min(230,w-24)),s=>ctx.measureText(s).width);const tw=ctx.measureText(text).width+16,th=24;if(tw>w-8)continue;const xx=Math.max(4,Math.min(w-tw-4,x));const options=[y-th-3,y+3,y+height+3,y+height-th-3].map(v=>Math.max(4,Math.min(h-th-4,v)));const yy=options.find(v=>!occupied.some(o=>xx<o.x+o.w&&xx+tw>o.x&&v<o.y+o.h&&v+th>o.y));if(yy===undefined)continue;occupied.push({x:xx,y:yy,w:tw,h:th});ctx.fillStyle='#17252deb';ctx.fillRect(xx,yy,tw,th);ctx.fillStyle=r.status==='Accepted'?'#83e5c8':'#f0cd78';ctx.fillRect(xx,yy,3,th);ctx.fillStyle='#fff';ctx.fillText(text,xx+9,yy+th/2);}
+ for(const a of labels){const {r,x,y,width,height}=a;const prefix=regionName(r);const text=fitLabel(($('allLabels').checked||state.selected===r.id)?prefix+' · '+r.label:prefix,Math.max(25,Math.min(230,w-24)),s=>ctx.measureText(s).width);const tw=ctx.measureText(text).width+16,th=24;if(tw>w-8)continue;const xx=Math.max(4,Math.min(w-tw-4,x));const options=[y-th-3,y+3,y+height+3,y+height-th-3].map(v=>Math.max(4,Math.min(h-th-4,v)));const yy=options.find(v=>!occupied.some(o=>xx<o.x+o.w&&xx+tw>o.x&&v<o.y+o.h&&v+th>o.y));if(yy===undefined)continue;occupied.push({x:xx,y:yy,w:tw,h:th});ctx.fillStyle='#17252deb';ctx.fillRect(xx,yy,tw,th);ctx.fillStyle=r.status==='Accepted'?'#83e5c8':'#f0cd78';ctx.fillRect(xx,yy,3,th);ctx.fillStyle='#fff';ctx.fillText(text,xx+9,yy+th/2);}
  ctx.restore();
  const polygon=(points,color,dashed)=>{
   if(!points.length)return;ctx.save();ctx.lineWidth=2.5;ctx.strokeStyle=color;ctx.fillStyle=color+'24';ctx.setLineDash(dashed?[6,5]:[]);
@@ -205,14 +206,18 @@ function draw(){
  if(state.layerOptions?.contours!==false)state.manual.forEach(r=>{if(r.status!=='Rejected'&&r.status!=='Superseded')polygon(r.points,r.status==='Accepted'?'#85e2c3':'#73c6e7',false);});
  polygon(state.drawing,'#f8d19b',true);
  for(const m of state.measurements){
-  if(state.layerOptions?.measurements===false)continue;
+  if(state.layerOptions?.measurements===false||m.hidden)continue;
   const a=display(m.a.x,m.a.y),b=display(m.b.x,m.b.y);
   ctx.strokeStyle='#fff0ad';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();
-  ctx.fillStyle='#fff';ctx.font='13px "Segoe UI",sans-serif';ctx.fillText(labelMeasure(m),b.x+7,b.y-9);
+  ctx.fillStyle='#fff';ctx.font='13px "Segoe UI",sans-serif';ctx.fillText((m.display_id?m.display_id+' · ':'')+labelMeasure(m),b.x+7,b.y-9);
  }
  if((state.calibrating?state.calibrationPoints:state.measuring).length===1){const p=(state.calibrating?state.calibrationPoints:state.measuring)[0];const a=display(p.x,p.y);
   ctx.strokeStyle='#fff0ad';ctx.beginPath();ctx.arc(a.x,a.y,5,0,2*Math.PI);ctx.stroke();}
  $('zoomLabel').textContent=state.zoom===1?'Fit':Math.round(geometry.scale*100)+'%';$('zoomLabel').title='Display scale: '+Math.round(geometry.scale*100)+'% of original pixels';
+}
+function renderMeasurementList(){
+ const list=$('measurementList');if(!list)return;$('measureStatus').textContent=state.scaleVerified?'Operator-calibrated · '+state.mmPerPixel.toPrecision(4)+' mm/px':'Uncalibrated · lengths in pixels. Calibrate against a ruler in the tissue plane.';$('linkMeasurement').checked=!!state.linkMeasurement;const linked=availableRegions().find(r=>r.id===(state.measureRegionId||state.selected));$('measureLinkStatus').textContent=state.linkMeasurement?(linked?'Next line → '+regionName(linked)+' · '+linked.label:'Select a finding first.'):'Next line is unassigned.';
+ list.replaceChildren();if(!state.measurements.length){list.textContent='No measurements. Select two points on the image.';return;}for(const m of state.measurements){const row=document.createElement('div');row.className='measurement-row';const title=document.createElement('strong');title.textContent=m.name||m.display_id||'Distance';const v=document.createElement('p');v.textContent=labelMeasure(m);const r=availableRegions().find(r=>r.id===m.region_id);if(r)v.textContent+=' · '+regionName(r);else if(m.region_id)v.textContent+=' · linked region archived';row.append(title,v);const actions=document.createElement('div');actions.className='measurement-actions';for(const [label,fn] of [['Rename',()=>{const name=prompt('Measurement name',m.name||'Distance');if(name?.trim()){rememberEdit();m.name=name.trim().slice(0,80);renderMeasurementList();draw();}}],[m.hidden?'Show':'Hide',()=>{rememberEdit();m.hidden=!m.hidden;renderMeasurementList();draw();}],['Delete',()=>{rememberEdit();state.measurements=state.measurements.filter(x=>x!==m);renderMeasurementList();draw();}]]){const btn=document.createElement('button');btn.type='button';btn.textContent=label;btn.onclick=fn;actions.append(btn);}row.append(actions);list.append(row);}
 }
 function labelMeasure(m){
  const pixels=Math.hypot(m.a.x-m.b.x,m.a.y-m.b.y);
@@ -224,7 +229,8 @@ function point(e){
  return {x,y,within:x>=0&&y>=0&&x<state.naturalWidth&&y<state.naturalHeight};
 }
 function setTool(tool){
- state.tool=tool;
+ const old=state.tool;if(old!==tool){if(old==='polygon'&&state.drawing.length){state.drawing=[];state.replacingId=null;toast('Unfinished outline cleared.');}if(old==='measure')state.measuring=[];}
+ state.tool=tool;window.MopecInsightBridge?.syncTool?.(tool);
  if(tool!=='measure'){state.calibrating=false;state.calibrationPoints=[];}
  if($('drawPicker'))$('drawPicker').value=['polygon','brush','erase','detect','wand'].includes(tool)?tool:'';
  canvas.style.cursor=tool==='select'?'default':tool==='move'?'grab':'crosshair';
@@ -234,7 +240,7 @@ function setTool(tool){
  }
  canvas.classList.toggle('tool-polygon',tool==='polygon');canvas.classList.toggle('tool-measure',tool==='measure');
  $('measureHint').textContent=tool==='polygon'?'Tap points, then press Enter or Finish outline.':tool==='measure'?'Choose two points; measurements are pixels until calibrated.':'';
- const btn=document.querySelector('[data-tool="polygon"]');btn.textContent='Outline';$('finishOutlineBtn').hidden=tool!=='polygon';$('cancelOutlineBtn').hidden=tool!=='polygon';
+ const btn=document.querySelector('[data-tool="polygon"]');btn.setAttribute('aria-label','Outline');$('finishOutlineBtn').hidden=tool!=='polygon';$('cancelOutlineBtn').hidden=tool!=='polygon';
  draw();
 }
 function finishOutline(){
@@ -244,8 +250,8 @@ function finishOutline(){
  if(name===null)return;
  rememberEdit();
  state.manual.push({id:'M'+Date.now(),label:name.trim().slice(0,70)||'Visible region',points:state.drawing.map(p=>({x:p.x,y:p.y})),status:'Pending',created_at:new Date().toISOString()});
- if(previous){const traced=state.manual.at(-1);traced.derived_from=previous.id;traced.trace_origin=previous.source==='AI'?'Human traced from AI proposal':'Human retrace';previous.prior_status=previous.status;previous.status='Superseded';state.replacingId=null;}
- state.drawing=[];state.replacingId=null;setTool('move');setStatus('Manual outline added · review before training');renderResults();openResults();
+ if(previous){const traced=state.manual.at(-1);traced.display_id=regionName(previous);traced.derived_from=previous.id;for(const m of state.measurements)if(m.region_id===previous.id)m.region_id=traced.id;traced.trace_origin=previous.source==='AI'?'Human traced from AI proposal':'Human retrace';previous.prior_status=previous.status;previous.status='Superseded';state.replacingId=null;}
+ state.selected=state.manual.at(-1).id;state.drawing=[];state.replacingId=null;setTool('move');setReviewView('regions');setStatus('Manual outline added · review before training');renderResults();openResults();
 }
 function undo(){if(!edits.length){toast('Nothing to undo.');return;}const entry=edits.pop();redoes.push(snapshot(entry.withMask));restoreEdit(entry);toast('Edit undone.');}
 canvas.addEventListener('pointerdown',e=>{
@@ -267,7 +273,7 @@ canvas.addEventListener('pointerdown',e=>{
   if(state.calibrating){state.calibrationPoints.push(p);if(state.calibrationPoints.length===2){const [a,z]=state.calibrationPoints;state.calibrating=false;state.calibrationPoints=[];finishCalibration(a,z);}else setStatus('Select the second ruler mark');draw();return;}
   rememberEdit();state.measuring.push(p);
   if(state.measuring.length===2){
-   state.measurements.push({a:state.measuring[0],b:state.measuring[1]});state.measuring=[];
+   const linked=state.linkMeasurement?availableRegions().find(r=>r.id===(state.measureRegionId||state.selected)):null;const n=++state.measureSerial;state.measurements.push({id:'MEAS-'+Date.now()+'-'+n,display_id:'M'+String(n).padStart(2,'0'),name:'Distance '+n,region_id:linked?.id||null,a:state.measuring[0],b:state.measuring[1]});state.measuring=[];renderMeasurementList();
    setStatus('Measurement recorded · '+labelMeasure(state.measurements.at(-1)));
   }
   draw();
@@ -319,12 +325,12 @@ async function reviewDetectorCrops(result,ctrl,key,image){
  const batches=[];for(let i=0;i<valid.length;i+=4)batches.push(valid.slice(i,i+4));
  const groups=await Promise.all(batches.map(async batch=>{if(ctrl.signal.aborted||state.image!==image||currentAnalysisKey()!==key)return [];try{const response=await fetch('/api/insight/check-crops',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({crops:batch.map(x=>({id:x.id,target_id:x.target_id,image:exactDetectorCrop(x.box)}))}),signal:ctrl.signal});if(!response.ok)throw Error('Crop check unavailable');const v=await response.json();return Array.isArray(v.checks)?v.checks:[];}catch{return batch.map(x=>({id:x.id,check:'unavailable'}));}}));
  const checks=groups.flat();result.raw_candidates=valid.map(x=>({...x,crop_check:checks.find(z=>z.id===x.id)?.check||'unavailable'}));result.crop_checks=result.raw_candidates.map(x=>({id:x.id,check:x.crop_check}));
- result.candidates=result.raw_candidates.filter(x=>x.crop_check==='agrees').map(x=>({...x,rationale:'Detection and cropped-image model check agree; confirm visually.'}));
+ result.candidates=result.raw_candidates.filter(x=>x.crop_check==='agrees'&&!x.scope_warning).map(x=>({...x,rationale:'Detection and cropped-image model check agree; confirm visually.'}));
  for(const x of result.candidates){if(result.candidates.some(y=>x.id!==y.id&&x.target_id!==y.target_id&&boxIoU(x.box,y.box)>=.55)){x.overlap_warning=true;x.rationale+=' Overlaps another category; resolve during review.';}}
  const withheld=result.raw_candidates.length-result.candidates.length;
- const incomplete=result.status==='partial'||result.review_budget_excluded>0||result.searches?.some(x=>x.truncated||x.invalid_count>0)||result.crop_checks.some(x=>x.check==='uncertain'||x.check==='unavailable');
+ const incomplete=result.status==='partial'||result.review_budget_excluded>0||result.searches?.some(x=>x.truncated||x.invalid_count>0)||result.crop_checks.some(x=>x.check==='uncertain'||x.check==='unavailable'||x.check==='distributed');
  result.status=incomplete?'partial':result.candidates.length?'preliminary':'no_localized_proposals';
- result.morphology=result.candidates.length?result.candidates.length+' region proposals passed the automated crop check. '+(withheld?withheld+' were withheld. ':''):'No region met the automated localization and crop-check rules. ';
+ result.morphology=result.candidates.length?result.candidates.length+' individual region proposals passed scope and crop checks. '+(withheld?withheld+' were withheld. ':''):'No region met the automated localization and crop-check rules. ';
  result.morphology+=(incomplete?'Search incomplete; review the whole photograph. ':'')+'This does not establish normal tissue or exclude other findings.';
 }
 
@@ -359,7 +365,7 @@ function analyze({force=false}={}){
   .map((x,i)=>({id:'AI-'+Date.now()+'-'+i,label:String(x.label||'Candidate region'),rationale:String(x.rationale||''),
     box:x.box.map(Number),original_box:x.box.map(Number),status:'Pending',source:'AI',model:result.model||'Unknown',analysis_input:analysisKey,target_id:x.target_id,crop_check:x.crop_check,overlap_warning:!!x.overlap_warning}))];
   setStatus(result.candidates.length+' localized proposals · '+(state.analysisLatencyMs/1000).toFixed(1)+' s'+(result.status==='partial'?' · incomplete search':' · needs review'));
-  state.selected=state.regions.find(r=>r.status==='Pending'&&r.source==='AI')?.id||null;state.isolateBox=false;$('isolateBox').checked=false;renderResults();openResults();draw();requestAnimationFrame(()=>{if(state.activePanel==='results')$('resultsView').scrollTop=0;});
+  ensureRegionNames();setReviewView('assessment');state.selected=state.regions.find(r=>r.status==='Pending'&&r.source==='AI')?.id||null;state.isolateBox=false;$('isolateBox').checked=false;renderResults();openResults();draw();requestAnimationFrame(()=>{if(state.activePanel==='results')$('resultsView').scrollTop=0;});
  }catch(e){if(state.request!==ctrl)return;if(ctrl.signal.aborted){setStatus('AI analysis cancelled or timed out · image and annotations remain available');toast('AI unavailable. Continue with local QC or manual outline.');}
   else{setStatus('AI unavailable · manual tools remain available');toast(e.message);}}
  finally{clearTimeout(timeout);clearInterval(tick);if(state.request!==ctrl)return;clock.hidden=true;state.working=false;state.request=null;$('aiBtn').disabled=false;$('aiBtn').innerHTML="<svg class=\"tool-glyph\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5\"/><circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"m15 15 3 3\"/></svg> Analyze image";$('cancelAiBtn').hidden=true;}
@@ -404,7 +410,8 @@ function reviewRegion(id,decision){
  renderResults();draw();setStatus('Region '+item.label+' · '+decision+' by research user');
 }
 function renderResults(){
- if(state.regionContextId){const target=activeContext();if(!target){state.regionContextId=null;$('regionContext').hidden=true;}else $('regionContext').textContent='Region: '+target.label+' ×';}
+ ensureRegionNames();
+ if(state.regionContextId){const target=activeContext();if(!target){state.regionContextId=null;state.suppressAutoRegion=true;}syncRegionChip(target);}
  const visibleCount=[...state.regions,...state.manual].filter(r=>r.status!=='Rejected'&&r.status!=='Superseded'&&(r.source!=='AI'||analysisCurrent())).length;
  $('regionCount').textContent=visibleCount||'';
  $('resultsCount').textContent=visibleCount?'('+visibleCount+')':'';
@@ -413,18 +420,18 @@ function renderResults(){
  if(state.qc){
   const m=state.qc;
   const flags=state.insightQc?.flags||m.flags;
-  q.classList.toggle('warning',flags.length>0);
-  q.innerHTML='<h3>Image quality</h3><p>'+ (flags.length?flags.length+' acquisition prompt(s) · inspect before use':'No automated flags · confirm visually')+'</p><p class="evidence-note">'+(state.qcDecision?'Reviewer: '+escapeHtml(state.qcDecision.status):'Reviewer: not recorded')+'</p><button class="text-button" id="qcConfirm" type="button">View quality details</button>'; $('qcConfirm').onclick=()=>$('qcBtn').click();
+  q.classList.toggle('warning',flags.length>0&&!state.qcDecision);
+  q.innerHTML='<h3>Image quality</h3><p>'+ (flags.length?flags.length+' acquisition prompt(s) · '+(state.qcDecision?'operator review recorded':'inspect before use'):'No automated flags · confirm visually')+'</p><p class="evidence-note">'+(state.qcDecision?'Reviewer: '+escapeHtml(state.qcDecision.status):'Reviewer: not recorded')+'</p><button class="text-button" id="qcConfirm" type="button">View quality details</button>'; $('qcConfirm').onclick=()=>$('qcBtn').click();
  }
  const x=$('modelSummary');
  x.hidden=!state.analysis;$('localizationAudit').hidden=!state.analysis?.searches;
  if(state.analysis){
   const a=state.analysis;
   const readable=escapeHtml(a.localization_summary||a.morphology||'No localized regions returned.');
-  if(a.searches){const r=a.repeatability;$('localizationDetails').innerHTML=(a.localization_error?'<p>'+escapeHtml(a.localization_error)+'</p>':'')+'<p>Search targets: '+a.searches.map(s=>escapeHtml(s.label)+': '+escapeHtml(s.status==='failed'?'unavailable':String(s.raw_count)+' raw candidates')).join(' · ')+'</p><p>'+a.raw_candidates.length+' crop checks · '+a.candidates.length+' shown · '+(a.raw_candidates.length-a.candidates.length)+' withheld · '+(a.review_budget_excluded||0)+' outside review budget</p><p>Automated agreement is not independent validation. Search targets are limited, not exhaustive.</p>'+(r?'<p>Repeat run: '+r.matched+' matched of '+r.previous+' previous / '+r.current+' current proposals (IoU ≥ 0.50). '+(r.mean_matched_iou===null?'No matched pair.':'Mean matched IoU: '+r.mean_matched_iou.toFixed(2))+'. '+(r.incomplete_run?'At least one run was incomplete. ':'')+'Repeatability is not accuracy.</p>':'');}
+  if(a.searches){const r=a.repeatability;$('localizationDetails').innerHTML=(a.localization_error?'<p>'+escapeHtml(a.localization_error)+'</p>':'')+'<p>Search targets: '+a.searches.map(s=>escapeHtml(s.label)+': '+escapeHtml(s.status==='failed'?'unavailable':String(s.raw_count)+' raw candidates')).join(' · ')+'</p><p>'+a.raw_candidates.length+' crop checks · '+a.candidates.length+' shown · '+(a.raw_candidates.length-a.candidates.length)+' withheld (including uncertain or distributed findings) · '+(a.review_budget_excluded||0)+' outside review budget</p><p>Automated agreement is not independent validation. Search targets are limited, not exhaustive.</p>'+(r?'<p>Repeat run: '+r.matched+' matched of '+r.previous+' previous / '+r.current+' current proposals (IoU ≥ 0.50). '+(r.mean_matched_iou===null?'No matched pair.':'Mean matched IoU: '+r.mean_matched_iou.toFixed(2))+'. '+(r.incomplete_run?'At least one run was incomplete. ':'')+'Repeatability is not accuracy.</p>':'');}
   const activeKey=currentAnalysisKey();
   const stale=state.analysisKey!==activeKey;
-  x.innerHTML='<h3>Specimen interpretation</h3><p class="evidence-note">AI assessment · professional review required</p>'+(stale?'<p class="warning">Analysis input changed. Reanalyze before comparing.</p>':'')+'<div id="interpretationBody" class="interpretation-body"></div><div id="interpretationRefs" class="interpretation-refs"></div><details><summary>Localization summary</summary><p>'+readable+'</p></details><details><summary>Model, timing & limitations</summary><p>Model: '+escapeHtml(a.model||'Unknown')+'</p><p>Elapsed: '+(state.analysisLatencyMs? (state.analysisLatencyMs/1000).toFixed(1)+' s':'Not recorded')+'</p><p>Request: '+(state.analysisTiming?state.analysisTiming.request_ms+' ms':'Not measured')+'</p><p>Organ hypothesis: '+escapeHtml(a.organ_hypothesis||'Not established')+'</p><p>Confidence: not available. No held-out expert evaluation or probability calibration has been completed. Gross images alone do not establish diagnosis.</p></details>';
+  x.innerHTML='<h3>Specimen interpretation</h3><p class="evidence-note">AI assessment · professional review required</p>'+(stale?'<p class="warning">Analysis input changed. Reanalyze before comparing.</p>':'')+'<div id="interpretationBody" class="interpretation-body"></div><div id="interpretationRefs" class="interpretation-refs"></div><details><summary>Localization summary</summary><p>'+readable+'</p></details><details><summary>Model, timing & limitations</summary><p>Localization model: '+escapeHtml(a.model||'Unknown')+'</p><p>Interpretation model: '+escapeHtml(a.interpretation?.model||'Unavailable')+'</p><p>Elapsed: '+(state.analysisLatencyMs? (state.analysisLatencyMs/1000).toFixed(1)+' s':'Not recorded')+'</p><p>Request: '+(state.analysisTiming?state.analysisTiming.request_ms+' ms':'Not measured')+'</p><p>Organ hypothesis: '+escapeHtml(a.organ_hypothesis||'Not established')+'</p><p>Confidence: not available. No held-out expert evaluation or probability calibration has been completed. Gross images alone do not establish diagnosis.</p></details>';
   const body=$('interpretationBody');if(a.interpretation?.answer){renderChatMarkdown(body,a.interpretation.answer);for(const ref of a.interpretation.sources||[]){const url=safeUrl(ref.source_url);if(!url)continue;const link=document.createElement('a');link.href=url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='['+(ref.reference_number||'Source')+'] '+ref.title;$('interpretationRefs').append(link);}}else body.textContent='Interpretation service did not return an answer. Region localization and manual tools remain available.';
 
  }
@@ -434,24 +441,27 @@ function renderResults(){
  list.innerHTML='';
  for(const item of items){
   const el=document.createElement('article');el.className='region'+(item.status==='Accepted'?' reviewed':'')+(state.selected===item.id?' selected':'');
-  const wide=item.box&&item.box[2]*item.box[3]>=650000;el.innerHTML='<div class="region-top"><button class="region-title text-button" data-action="select" type="button">'+escapeHtml(item.box?((item.source==='AI'?'AI ':'Manual ')+(state.regions.filter(v=>v.status!=='Superseded').indexOf(item)+1)+' · '+item.label):item.label)+'</button><span class="region-status">'+escapeHtml(item.status)+'</span></div>'+
+  const wide=item.box&&item.box[2]*item.box[3]>=180000;el.innerHTML='<div class="region-top"><button class="region-title text-button" data-action="select" type="button">'+escapeHtml(regionName(item)+' · '+item.label)+'</button><span class="region-status">'+escapeHtml(item.status)+'</span></div>'+
     '<p>'+(item.source==='AI'?'AI proposal · '+escapeHtml(item.rationale||'Review the image')+(wide?' · Broad region; inspect localization.':''):
     item.source==='Manual'?'User-drawn detection box · '+escapeHtml(item.rationale||'Review coordinates'):'Human-drawn outline · independent reference not established')+'</p>'+
-    '<div class="region-actions"><button data-action="locate" hidden>Locate</button><button data-action="accept">Accept</button><button data-action="edit">'+(item.box?'Edit box':'Rename')+'</button><button data-action="rename">Rename</button><button data-action="trace">Trace boundary</button><button data-action="reject">Reject</button><button data-action="ask">Ask Insight</button></div>';
+    '<div class="region-actions"><button data-action="locate" hidden>Locate</button><button data-action="accept">Accept</button><button data-action="edit">'+(item.box?'Edit box':'Rename')+'</button><button data-action="rename">Rename</button><button data-action="trace">Trace boundary</button><button data-action="measure">Measure region</button><button data-action="reject">Reject</button><button data-action="ask">Ask Insight</button></div>';
   if(item.source==='AI'&&!analysisCurrent())el.querySelectorAll('button').forEach(btn=>btn.disabled=true);
-  el.querySelector('[data-action=select]').onclick=()=>el.querySelector('[data-action=locate]').click();el.querySelector('[data-action=locate]').onclick=()=>{state.selected=item.id;if(item.box){document.querySelector('[data-tool=select]').click();}draw();renderResults();};
+  el.querySelector('[data-action=select]').onclick=()=>el.querySelector('[data-action=locate]').click();el.querySelector('[data-action=locate]').onclick=()=>{state.selected=item.id;state.suppressAutoRegion=false;setTool('select');draw();renderResults();};
   el.querySelector('[data-action=accept]').onclick=()=>reviewRegion(item.id,'Accepted');
   el.querySelector('[data-action=edit]').onclick=()=>{if(item.box){state.selected=item.id;document.querySelector('[data-tool=select]').click();draw();renderResults();toast('Drag the box or its corner handles.');}else reviewRegion(item.id,'Edited');};
   el.querySelector('[data-action=trace]').hidden=item.status==='Rejected'||!item.box;el.querySelector('[data-action=trace]').onclick=()=>reviewRegion(item.id,'Redraw');
   el.querySelector('[data-action=rename]').hidden=!item.box||state.selected!==item.id;el.querySelector('[data-action=rename]').onclick=()=>reviewRegion(item.id,'Edited');
   el.querySelector('[data-action=reject]').onclick=()=>reviewRegion(item.id,'Rejected');
-  el.querySelector('[data-action=ask]').hidden=!item.box||item.status==='Rejected';el.querySelector('[data-action=ask]').onclick=()=>{state.regionContextId=item.id;state.selected=item.id;$('regionContext').hidden=false;$('regionContext').textContent='Region: '+item.label+' ×';$('includeImage').checked=true;setPanel('chat');$('chatInput').focus();};
+  el.querySelector('[data-action=measure]').hidden=item.status==='Rejected';el.querySelector('[data-action=measure]').onclick=()=>{state.selected=item.id;state.measureRegionId=item.id;state.linkMeasurement=true;setTool('measure');window.MopecInsightBridge?.showMeasure?.();};
+  el.querySelector('[data-action=ask]').hidden=!regionBox(item)||item.status==='Rejected';el.querySelector('[data-action=ask]').onclick=()=>{state.regionContextId=item.id;state.selected=item.id;state.suppressAutoRegion=false;syncRegionChip(item);$('includeImage').checked=true;setPanel('chat');$('chatInput').focus();};
+  const measures=regionMeasurements(item);if(measures.length){const p=document.createElement('p');p.className='linked-measure';p.textContent=measures.map(m=>(m.name||m.display_id)+': '+labelMeasure(m)).join(' · ');p.hidden=state.selected!==item.id;el.insertBefore(p,el.querySelector('.region-actions'));}
+  if(item.mask_rle){const p=document.createElement('p');p.className='linked-measure';p.textContent='Attached operator mask · '+item.mask_rle.width+' × '+item.mask_rle.height+' grid';p.hidden=state.selected!==item.id;el.insertBefore(p,el.querySelector('.region-actions'));}
   el.querySelector('.region-actions').hidden=state.selected!==item.id; if(state.selected!==item.id)el.querySelector('p').hidden=true;
   list.append(el);
  }
 }
 function currentFindings(){return [...state.regions,...state.manual].filter(r=>r.status!=='Superseded').sort((a,b)=>Number(b.status==='Pending'||b.status==='Edited')-Number(a.status==='Pending'||a.status==='Edited'));}
-function stepFinding(delta){const a=currentFindings().filter(r=>r.status!=='Rejected'&&(r.source!=='AI'||analysisCurrent()));const i=a.findIndex(r=>r.id===state.selected);const n=a[i+delta];if(!n)return;state.selected=n.id;renderResults();draw();document.querySelector('.region.selected')?.scrollIntoView({block:'nearest'});}
+function stepFinding(delta){const a=currentFindings().filter(r=>r.status!=='Rejected'&&(r.source!=='AI'||analysisCurrent()));const i=a.findIndex(r=>r.id===state.selected);const n=a[i+delta];if(!n)return;state.selected=n.id;state.suppressAutoRegion=false;renderResults();draw();document.querySelector('.region.selected')?.scrollIntoView({block:'nearest'});}
 function appendInline(root,text){
  const parts=String(text).split(/(\*\*[^*]+\*\*)/g);
  for(const part of parts){
@@ -522,7 +532,7 @@ async function askClippy(event){
  const attach=$('includeImage').checked;
  if(!attach)state.regionContextId=null;
  if(attach&&!state.image){toast('Open an image or turn off Include image.');return;}
- const submit=()=>{if(attach&&state.regionContextId&&!activeContext()){state.regionContextId=null;$('regionContext').hidden=true;toast('That region is no longer current. Select a new region or send again for the whole image.');return;}send(question,attach);};
+ const submit=()=>send(question,attach);
  if(attach)permissionThen(submit);else submit();
 }
 function localInsight(q,attach){
@@ -534,17 +544,59 @@ function localInsight(q,attach){
  if(/^(what (is|are) (the )?(image dimensions|image size|resolution)|how (large|big) is the image in pixels)[?.]*$/.test(v))return state.image?'Original dimensions: '+state.naturalWidth+' × '+state.naturalHeight+' pixels.':'Open an image first.';
  return null;
 }
-function activeContext(){return state.regions.find(r=>r.id===state.regionContextId&&r.status!=='Rejected'&&r.status!=='Superseded'&&(r.source!=='AI'||analysisCurrent()))||null;}
+
+function ensureRegionNames(){
+ const serial=state.regionSerial||(state.regionSerial={AI:0,M:0});
+ for(const r of [...state.regions,...state.manual]){if(!r.display_id)r.display_id=(r.source==='AI'?'AI ':'M ')+(++serial[r.source==='AI'?'AI':'M']);}
+}
+function regionName(r){ensureRegionNames();return r?.display_id||'Region';}
+function availableRegions(){return [...state.regions,...state.manual].filter(r=>r.status!=='Rejected'&&r.status!=='Superseded'&&(r.source!=='AI'||analysisCurrent()));}
+function regionBox(r){
+ if(!r)return null;if(r.box)return r.box;
+ if(!r.points?.length||!state.naturalWidth||!state.naturalHeight)return null;
+ const xs=r.points.map(p=>p.x),ys=r.points.map(p=>p.y);
+ return [Math.min(...xs)/state.naturalWidth*1000,Math.min(...ys)/state.naturalHeight*1000,(Math.max(...xs)-Math.min(...xs))/state.naturalWidth*1000,(Math.max(...ys)-Math.min(...ys))/state.naturalHeight*1000];
+}
+function resolveRegion(question,attach){
+ if(!attach)return {region:null};ensureRegionNames();
+ const all=[...state.regions,...state.manual],active=availableRegions();
+ const matches=[...String(question).matchAll(/\b(AI|M)\s*[-#]?\s*(\d+)\b/gi)].map(m=>m[1].toUpperCase()+' '+Number(m[2]));
+ const unique=[...new Set(matches)];if(unique.length>1)return {error:'Please ask about one region at a time, or select a region to compare visually.'};
+ if(unique.length){const region=active.find(r=>r.display_id===unique[0]);return region?{region}:{error:unique[0]+(all.some(r=>r.display_id===unique[0])?' is no longer an active region. Select a current finding.':' is not present in this image. Check the region number.')};}
+ if(/\b(?:whole|entire|overall|both)\s+(?:image|photo(?:graph)?|specimen[s]?|kidneys?)\b/i.test(question))return {region:null,whole:true};
+ if(state.regionContextId){const region=active.find(r=>r.id===state.regionContextId);if(region)return {region};return {error:'That region is no longer current. Select another region or ask about the whole specimen.'};}
+ if(!state.suppressAutoRegion&&/\b(?:this|that|selected|highlighted|it)\b(?:\s+(?:area|region|structure|finding|box|lesion|cyst|spot|one))?|\b(?:what|where)\s+(?:is|are)\s+(?:this|that|it)\b/i.test(question)&&!/\b(?:this|that)\s+(?:image|photo(?:graph)?|specimen)\b/i.test(question)){
+  const region=active.find(r=>r.id===state.selected)||active.find(r=>r.id===state.lastRegionId);
+  if(region)return {region};
+ }
+ return {region:null};
+}
+function syncRegionChip(r){
+ $('regionContext').hidden=!r;if(r)$('regionContext').textContent=regionName(r)+' · '+r.label+' ×';
+}
+function setReviewView(name){
+ state.reviewView=name;$('assessmentContent').hidden=name!=='assessment';$('regionContent').hidden=name!=='regions';
+ $('assessmentViewBtn').setAttribute('aria-pressed',String(name==='assessment'));$('regionViewBtn').setAttribute('aria-pressed',String(name==='regions'));
+ if(state.activePanel==='results')$('resultsView').scrollTop=0;
+}
+function locateRegion(id){
+ const r=availableRegions().find(x=>x.id===id);if(!r)return toast('Region is no longer active.');
+ state.selected=id;state.suppressAutoRegion=false;setTool('select');setReviewView('regions');openResults();draw();
+}
+function regionMeasurements(r){return state.measurements.filter(m=>m.region_id===r.id||(r.derived_from&&m.region_id===r.derived_from));}
+
+function activeContext(){return availableRegions().find(r=>r.id===state.regionContextId)||null;}
 async function send(question,attach){
+ const resolved=resolveRegion(question,attach);if(resolved.error){addMessage('user',question);addMessage('assistant',resolved.error);$('chatInput').value='';return;}const target=resolved.region;
+ if(resolved.whole){state.regionContextId=null;state.suppressAutoRegion=true;syncRegionChip(null);}else if(target){state.regionContextId=target.id;state.selected=target.id;state.lastRegionId=target.id;state.suppressAutoRegion=false;syncRegionChip(target);draw();}
  state.chatBusy=true;const startedAt=performance.now();$('sendBtn').disabled=true;$('chatInput').value='';
- addMessage('user',(attach&&activeContext()?'[Selected region: '+activeContext().label+'] ':'')+question);
- const local=localInsight(question,attach);if(local){const id='LOCAL-'+Date.now();state.chatHistory.push({role:'user',content:question},{role:'assistant',content:local,model:'Local application state',id});state.chatHistory=state.chatHistory.slice(-16);addMessage('assistant',local,[],{recordId:id,model:'Local application state',question});state.chatBusy=false;$('sendBtn').disabled=false;return;}
+ addMessage('user',(target?'['+regionName(target)+' · '+target.label+'] ':'')+question);
+ const local=target&&/\b(?:locate|highlight|show me where)\b/i.test(question)?regionName(target)+' is highlighted on the image. '+target.label+' · '+target.status+'.':target&&/\b(?:how (?:large|big|long|wide)|(?:recorded|saved) (?:measurement|length|size)|what (?:is|are) (?:its|the) (?:size|length|diameter|measurements?))\b/i.test(question)?(regionMeasurements(target).length?regionMeasurements(target).map(m=>(m.name||m.display_id)+': '+labelMeasure(m)).join('\n'):'No linked measurement has been recorded for '+regionName(target)+'. Use Measure region in Findings.'):localInsight(question,attach);if(local){const id='LOCAL-'+Date.now();state.chatHistory.push({role:'user',content:question},{role:'assistant',content:local,model:'Local application state',id});state.chatHistory=state.chatHistory.slice(-16);addMessage('assistant',local,[],{recordId:id,model:'Local application state',question});state.chatBusy=false;$('sendBtn').disabled=false;return;}
  const waiting=document.createElement('div');waiting.className='message assistant';waiting.textContent='Reviewing your question…';$('chatMessages').append(waiting);
  const ctrl=new AbortController(),caseImage=state.image;state.chatRequest=ctrl;$('cancelChat').hidden=false;const timer=setTimeout(()=>ctrl.abort('timeout'),58000);
  try{
-  const target=attach?activeContext():null;
-  const payload={question,region_context:target?{box:target.box,label:target.label,status:target.status}:null,source:state.entry?.kind==='catalog'?'Catalog organ hint (not verified by model): '+String(state.entry.organ||'Unknown')+(/\b(published diagnosis|source diagnosis|source label|source caption|catalog diagnosis|catalog label|published identification)\b/i.test(question)?'; published identification: '+String(state.entry.name||''):''):'User-provided research photograph; no verified source identification',
-    image:attach?(target?encodeRegion(target.box):encodeImage(1100)):'',conversation:state.chatHistory.slice(-4).map(x=>({role:x.role,content:x.content})),
+  const payload={question,region_context:target?{box:regionBox(target),display_id:regionName(target),label:target.label,status:target.status}:null,source:state.entry?.kind==='catalog'?'Catalog organ hint (not verified by model): '+String(state.entry.organ||'Unknown')+(/\b(published diagnosis|source diagnosis|source label|source caption|catalog diagnosis|catalog label|published identification)\b/i.test(question)?'; published identification: '+String(state.entry.name||''):''):'User-provided research photograph; no verified source identification',
+    image:attach?(target?encodeRegion(regionBox(target)):encodeImage(1100)):'',conversation:state.chatHistory.filter(x=>target?x.region_id===target.id:!x.region_id).slice(-6).map(x=>({role:x.role,content:x.content})),
     preliminary_analysis:attach&&!target&&analysisCurrent()?{organ:state.analysis.organ_hypothesis,morphology:state.analysis.interpretation?.answer||'',localization_summary:state.analysis.localization_summary||''}:null};
   let response=await fetch(state.modelMode==='scout'?'/api/insight/ask':state.modelMode==='quick'?'/api/focus/ask-fast':'/api/focus/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:ctrl.signal});
   if(response.status===404)throw Error('Selected assistant model route unavailable. Choose another model or continue manually.');
@@ -554,7 +606,7 @@ async function send(question,attach){
   if(!response.ok)throw Error(data.error||'Assistant request failed. Please try again.');
   const answer=String(data.answer||'No answer was returned.').slice(0,5000).replace(/\[DRAFT\s+(\d+)\]/gi,'[$1]').replace(/\bstudent draft\b/gi,'student reference (not institution-approved)');
   const id='CHAT-'+Date.now();state.lastAssistantLatencyMs=Math.round(performance.now()-startedAt);
-  state.chatHistory.push({role:'user',content:question},{role:'assistant',content:answer,model:data.model||null,latency_ms:state.lastAssistantLatencyMs,source_count:data.sources?.length||0,sources:data.sources||[],evidence_status:data.type||'Unvalidated',id});
+  state.chatHistory.push({role:'user',content:question,region_id:target?.id||null},{role:'assistant',content:answer,region_id:target?.id||null,model:data.model||null,latency_ms:state.lastAssistantLatencyMs,source_count:data.sources?.length||0,sources:data.sources||[],evidence_status:data.type||'Unvalidated',id});
   state.chatHistory=state.chatHistory.slice(-16);
   addMessage('assistant',answer,(data.sources||[]).map(src=>({...src,scope:String(src.scope||'')})),{recordId:id,model:data.model||null,question,latency:state.lastAssistantLatencyMs});
   $('chatModel').textContent=(data.model||'Research AI').replace(/^@cf\//,'');
@@ -571,8 +623,8 @@ function downloadJson(name,obj){
 function normalizedPoints(points){return points.map(p=>[+((p.x/state.naturalWidth)*1000).toFixed(3),+((p.y/state.naturalHeight)*1000).toFixed(3)]);}
 function buildRecord(){
  const entry=state.entry||{};
- const decisions=[...state.regions.map(r=>({origin:r.source==='Manual'?'Human detection box':'AI proposal',id:r.id,label:r.label,box_xywh_normalized_1000:r.box,status:r.status,rationale:r.rationale,
-    model:r.model,prior_status:r.prior_status||null,analysis_input:r.analysis_input||null,detector_target:r.target_id||null,crop_check:r.crop_check||null,overlap_warning:!!r.overlap_warning,reference_standard:false,original_ai_box_xywh_normalized_1000:r.source==='AI'?(r.original_box||r.box):null,calibrated_confidence:null})),...state.manual.map(r=>({origin:'Manual contour',id:r.id,label:r.label,
+ const decisions=[...state.regions.map(r=>({origin:r.source==='Manual'?'Human detection box':'AI proposal',id:r.id,display_id:regionName(r),label:r.label,mask_rle:r.mask_rle||null,box_xywh_normalized_1000:r.box,status:r.status,rationale:r.rationale,
+    model:r.model,prior_status:r.prior_status||null,analysis_input:r.analysis_input||null,detector_target:r.target_id||null,crop_check:r.crop_check||null,overlap_warning:!!r.overlap_warning,reference_standard:false,original_ai_box_xywh_normalized_1000:r.source==='AI'?(r.original_box||r.box):null,calibrated_confidence:null})),...state.manual.map(r=>({origin:'Manual contour',id:r.id,display_id:regionName(r),label:r.label,mask_rle:r.mask_rle||null,
     polygon_normalized_1000:normalizedPoints(r.points),status:r.status,derived_from:r.derived_from||null,trace_origin:r.trace_origin||'Manual outline'}))];
  return {
   schema:'ltu-mopec-gross-copilot/insight-1.0',reference_training_status:'NO_EXPERT_TRAINING_CORPUS_CONNECTED',exported_at:new Date().toISOString(),research_only:true,model_preference:state.modelMode,image_adjustments:{...state.viewAdjustment,analyzed_adjusted_image:state.useProcessedForAI},qc_disposition:state.qcDecision,classification:state.humanClassification,
@@ -587,7 +639,7 @@ function buildRecord(){
     morphology_unvalidated:state.analysis.interpretation?.answer||null,interpretation:state.analysis.interpretation||null,localization_summary:state.analysis.localization_summary||null,
     no_calibrated_confidence_available:true}:null,
   annotations:decisions,
-  measurements:state.measurements.map(m=>({a_image_px:m.a,b_image_px:m.b,
+  measurements:state.measurements.map(m=>({id:m.id,display_id:m.display_id,name:m.name,region_id:m.region_id||null,hidden:!!m.hidden,a_image_px:m.a,b_image_px:m.b,
     length_pixels:+Math.hypot(m.a.x-m.b.x,m.a.y-m.b.y).toFixed(3),
     length_mm_if_operator_calibrated:state.mmPerPixel?+(Math.hypot(m.a.x-m.b.x,m.a.y-m.b.y)*state.mmPerPixel).toFixed(3):null})),
   scale:{mm_per_pixel:state.mmPerPixel,operator_calibrated:state.scaleVerified,
@@ -727,7 +779,7 @@ function calibrationDialog(){
 }
 function finishCalibration(a,z){
  const pixels=Math.hypot(a.x-z.x,a.y-z.y);if(pixels<10){toast('Choose ruler marks farther apart.');return;}
- openDialog('Set physical scale','<p>Enter the known distance between the ruler marks. Confirm the ruler and tissue are in the same plane.</p><div class="field"><label for="calibrationLength">Known distance (mm)</label><input type="number" id="calibrationLength" min=".01" step="any"></div><div class="action-row"><button id="applyCalibration" class="button strong">Set scale</button></div>',()=>{$('applyCalibration').onclick=()=>{const v=Number($('calibrationLength').value);if(!Number.isFinite(v)||v<=0)return toast('Enter a positive distance in millimeters.');rememberEdit();state.mmPerPixel=v/pixels;state.scaleVerified=true;state.calibrationRecord={a,z,length_mm:v};closeDialog();draw();setStatus('Operator-calibrated scale · verify perspective');};});
+ openDialog('Set physical scale','<p>Enter the known distance between the ruler marks. Confirm the ruler and tissue are in the same plane.</p><div class="field"><label for="calibrationLength">Known distance (mm)</label><input type="number" id="calibrationLength" min=".01" step="any"></div><div class="action-row"><button id="applyCalibration" class="button strong">Set scale</button></div>',()=>{$('applyCalibration').onclick=()=>{const v=Number($('calibrationLength').value);if(!Number.isFinite(v)||v<=0)return toast('Enter a positive distance in millimeters.');rememberEdit();state.mmPerPixel=v/pixels;state.scaleVerified=true;state.calibrationRecord={a,z,length_mm:v};closeDialog();renderMeasurementList();draw();setStatus('Operator-calibrated scale · verify perspective');};});
 }
 function modelDialog(){
  openDialog('AI model selection',
@@ -900,7 +952,7 @@ function trainingDialog(){
  });
 }
 function wire(){
- $('helpBtn').onclick=helpDialog;$('previousFinding').onclick=()=>stepFinding(-1);$('nextFinding').onclick=()=>stepFinding(1);$('allLabels').onchange=draw;$('regionContext').onclick=()=>{state.regionContextId=null;$('regionContext').hidden=true;};$('includeImage').addEventListener('change',()=>{if(!$('includeImage').checked){state.regionContextId=null;$('regionContext').hidden=true;}});$('quantifyRegions').onclick=quantificationDialog;$('quantifyFindings').onclick=quantificationDialog;$('compareModels').onclick=compareModelsDialog;$('grossDraft').onclick=grossDialog;$('saveAnnotated').onclick=saveAnnotatedImage;
+ $('assessmentViewBtn').onclick=()=>setReviewView('assessment');$('regionViewBtn').onclick=$('reviewRegionsNow').onclick=()=>setReviewView('regions');$('measureCalibrate').onclick=calibrationDialog;$('measureNew').onclick=()=>{state.measuring=[];setTool('measure');};$('linkMeasurement').onchange=()=>{state.linkMeasurement=$('linkMeasurement').checked;state.measureRegionId=state.linkMeasurement?state.selected:null;renderMeasurementList();};$('helpBtn').onclick=helpDialog;$('previousFinding').onclick=()=>stepFinding(-1);$('nextFinding').onclick=()=>stepFinding(1);$('allLabels').onchange=draw;$('regionContext').onclick=()=>{state.regionContextId=null;state.suppressAutoRegion=true;syncRegionChip(null);};$('includeImage').addEventListener('change',()=>{if(!$('includeImage').checked){state.regionContextId=null;$('regionContext').hidden=true;}});$('quantifyRegions').onclick=quantificationDialog;$('quantifyFindings').onclick=quantificationDialog;$('compareModels').onclick=compareModelsDialog;$('grossDraft').onclick=grossDialog;$('saveAnnotated').onclick=saveAnnotatedImage;
  $('clippyBtn').onclick=()=>setPanel(state.activePanel==='chat'?null:'chat');
  $('resultsBtn').onclick=()=>setPanel(state.activePanel==='results'?null:'results');
  $('closePanel').onclick=()=>setPanel(null);
@@ -947,6 +999,6 @@ function init(){
  b.hidden=true;menu.insertBefore(b,menu.querySelector('[data-menu="export"]'));
  b.onclick=()=>{hideMenu();calibrationDialog();};
 }
-window.MopecInsightBridge={state,setTool,draw,resize,fit,geom,point,encodeImage,renderResults,buildRecord,downloadJson,loadImage,resetCase,openResults,reviewDialog,trainingDialog,helpDialog,openDialog,closeDialog,toast,setStatus,qc,finishOutline,undo,redo,rememberEdit,send,askClippy,setPanel};
+window.MopecInsightBridge={state,availableRegions,regionName,regionBox,renderMeasurementList,setReviewView,locateRegion,setTool,draw,resize,fit,geom,point,encodeImage,renderResults,buildRecord,downloadJson,loadImage,resetCase,openResults,reviewDialog,trainingDialog,helpDialog,openDialog,closeDialog,toast,setStatus,qc,finishOutline,undo,redo,rememberEdit,send,askClippy,setPanel};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
