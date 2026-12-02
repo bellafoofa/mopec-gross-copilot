@@ -19,7 +19,7 @@ const fullMap={
 function show(next){
  if(next==='assistant'){M.setPanel('chat');if(innerWidth<880)$('studioNav').classList.remove('open');return;}
  if(next!=='capture'&&!detailMap[next]&&!fullMap[next])return;
- screen=next;
+ screen=next;W.showQualityOverlay(next==='quality'&&!!W.getQC());
  for(const item of document.querySelectorAll('[data-screen]')){
   item.classList.toggle('selected',item.dataset.screen===next);
   item.setAttribute('aria-current',item.dataset.screen===next?'page':'false');
