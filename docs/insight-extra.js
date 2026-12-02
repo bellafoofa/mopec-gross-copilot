@@ -428,6 +428,76 @@ async function startQr(){
   $('qrStatus').textContent='Camera active. Align the whole QR code within the view.';
  }catch(e){stopQr();$('qrStatus').textContent='Camera permission denied or unavailable. Manual scanner entry remains supported.';}
 }
+
+const DEMO_QR=[
+"00000000000000000000000000000",
+"00000000000000000000000000000",
+"00111111100001010100111111100",
+"00100000100101111110100000100",
+"00101110101010110000101110100",
+"00101110101100001110101110100",
+"00101110101010100010101110100",
+"00100000101111000100100000100",
+"00111111101010101010111111100",
+"00000000001010101110000000000",
+"00101111100100000110111110000",
+"00000110000100011010010010100",
+"00101101110011111111101001100",
+"00110111011100010001111001100",
+"00011011111011101111101101100",
+"00111000011100000011010010100",
+"00100101110011100110000011100",
+"00101001001101001101110100100",
+"00101100110111000011111011100",
+"00000000001010111010001110100",
+"00111111100010011010101111100",
+"00100000101010110010001001100",
+"00101110101100101111111110100",
+"00101110101100000010101111100",
+"00101110101011100100010010100",
+"00100000100001001111010000100",
+"00111111101001000001101111100",
+"00000000000000000000000000000",
+"00000000000000000000000000000"
+];
+function demoQrSvg(){
+ const bits=DEMO_QR.flatMap((row,y)=>[...row].map((c,x)=>c==='1'?'<rect x="'+x+'" y="'+y+'" width="1" height="1"/>':'' )).join('');
+ return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 29 29" role="img" aria-label="QR code containing DEMO:kidney-cysts"><rect width="29" height="29" fill="#fff"/><g fill="#172e40">'+bits+'</g></svg>';
+}
+let captureStream=null,captureBlobUrl=null;
+async function cameraStart(){
+ if(!navigator.mediaDevices?.getUserMedia){$('captureStatus').textContent='Camera unavailable; use Import image.';return;}
+ try{
+  captureStream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:'environment',width:{ideal:1920},height:{ideal:1080}}});
+  const v=$('captureVideo');v.hidden=false;v.srcObject=captureStream;await v.play();
+  $('captureStatus').textContent='Camera active. Review framing and position a verified physical scale if measurements will be needed.';
+  $('takePhoto').disabled=!$('captureRights').checked;
+ }catch(e){cameraStop();$('captureStatus').textContent='Camera permission denied or unsupported. Use Import image.';}
+}
+function cameraStop(){
+ if(captureStream){captureStream.getTracks().forEach(t=>t.stop());captureStream=null;}
+ const v=$('captureVideo');v.pause();v.srcObject=null;v.hidden=true;
+ $('takePhoto').disabled=true;
+}
+async function cameraCapture(){
+ if(!captureStream||!$('captureRights').checked){toast('Confirm research-image permission and start the camera first.');return;}
+ const v=$('captureVideo');if(!v.videoWidth||!v.videoHeight){toast('Camera preview is not ready.');return;}
+ const canvas=document.createElement('canvas');
+ canvas.width=v.videoWidth;canvas.height=v.videoHeight;canvas.getContext('2d').drawImage(v,0,0);
+ const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.93));
+ if(!blob){toast('Unable to capture image.');return;}
+ if(S.image&&(S.manual.length||S.regions.length||S.measurements.length)&&!confirm('Discard unexported annotations to open the camera image?'))return;
+ const url=URL.createObjectURL(blob);
+ const meta={id:'CAMERA-'+Date.now(),name:'Camera research capture',organ:'Unverified',origin:'Local device camera',
+  license:'Operator-attested permission, unverified',kind:'local'};
+ try{
+  await M.loadImage(url,meta);
+  if(captureBlobUrl)URL.revokeObjectURL(captureBlobUrl);
+  captureBlobUrl=url;S.localConsent=false;
+  cameraStop();$('captureDialog').close();selectView('quality');
+  toast('Photograph captured locally. Run QC and verify scale before use.');
+ }catch(e){URL.revokeObjectURL(url);toast('Capture failed: '+e.message);}
+}
 function init(){
  overlay=$('annotationOverlay');overlayCtx=overlay.getContext('2d');
  const cv=$('imageCanvas');cv.addEventListener('pointerdown',inputStart,true);cv.addEventListener('pointermove',inputMove,true);
@@ -450,6 +520,20 @@ function init(){
  $('navToggle').onclick=()=>$('leftNav').classList.toggle('open');
  $('assistantDock').onclick=()=>{if($('sidePanel').hidden)$('clippyBtn').click();else if($('chatView').hidden)$('clippyBtn').click();};
  $('scanCase').onclick=openQr;$('caseQrInline').onclick=openQr;
+ $('capturePhoto').onclick=()=>{$('captureRights').checked=false;$('captureStatus').textContent='Confirm that the scene contains no restricted or patient-identifying data.';$('captureDialog').showModal();};
+ $('openCaptureCamera').onclick=cameraStart;
+ $('stopCaptureCamera').onclick=cameraStop;
+ $('closeCapture').onclick=()=>{cameraStop();$('captureDialog').close();};
+ $('takePhoto').onclick=cameraCapture;
+ $('captureRights').onchange=()=>$('takePhoto').disabled=!$('captureRights').checked||!captureStream;
+ $('captureDialog').addEventListener('close',cameraStop);
+ $('demoQr').innerHTML=demoQrSvg();
+ $('downloadDemoQr').onclick=()=>{
+  const blob=new Blob([demoQrSvg()],{type:'image/svg+xml'}),url=URL.createObjectURL(blob);
+  const a=document.createElement('a');a.href=url;a.download='mopec-demo-kidney-qr.svg';a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1500);
+ };
+
  $('closeQr').onclick=()=>{stopQr();$('qrDialog').close();};$('startQrCamera').onclick=startQr;
  $('stopQrCamera').onclick=stopQr;
  $('qrDialog').addEventListener('close',stopQr);
