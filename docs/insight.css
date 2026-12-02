@@ -384,3 +384,22 @@ html[data-theme=dark] .toolbar .tool.active:has(.tool-glyph){background:#415b64;
 .interpretation-body{font-size:15px;line-height:1.55}.interpretation-body p{margin:7px 0 12px}.interpretation-body strong{font-weight:650}.interpretation-refs{display:grid;gap:5px;margin:6px 0 12px}.interpretation-refs:empty{display:none}.interpretation-refs a{font-size:12px;line-height:1.45;color:var(--ink);text-underline-offset:2px}
 
 .analysis-actions{display:flex;gap:18px;flex-wrap:wrap;margin:8px 0}.quant-list{max-height:185px;overflow:auto;border:1px solid var(--line);padding:8px 12px;margin:8px 0}.quant-list .checkline{padding:6px 0}.model-pair-results{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:16px}.model-pair-results section{min-width:0;border-top:2px solid var(--line);padding:10px 0;overflow-wrap:anywhere}.model-pair-results a{display:block;font-size:12px;margin:6px 0}.model-pair-results p{font-size:14px;line-height:1.55}@media(max-width:700px){.model-pair-results{grid-template-columns:1fr}.quant-list{max-height:160px}.analysis-actions button{min-height:44px}}
+
+/* 2.9 — image-first assessment and linked object review */
+.review-switch{display:flex;position:sticky;top:0;z-index:2;background:var(--surface);border-bottom:1px solid var(--line);margin:0 0 14px;padding:0;gap:0}
+.review-switch button{flex:1;border:0;border-bottom:3px solid transparent;background:none;color:var(--muted);font-size:14px;padding:12px 8px;min-height:44px;font-weight:600}
+.review-switch button[aria-pressed=true]{color:var(--ink);border-bottom-color:#638b9b}
+#assessmentContent[hidden],#regionContent[hidden]{display:none!important}
+#assessmentContent .summary{border:0;border-bottom:1px solid var(--line);border-radius:0;padding:12px 0}
+#assessmentContent .interpretation-body{font-size:15px;line-height:1.65}
+#reviewRegionsNow{margin:10px 0 16px}
+.region-title.text-button{text-decoration:none;text-align:left}
+.region.selected .region-title{font-weight:700}
+.linked-measure{font-size:12px;color:var(--muted);margin:6px 0}
+.measurement-list{margin-top:14px;font-size:14px;line-height:1.5}
+.measurement-row{border-top:1px solid var(--line);padding:12px 0}
+.measurement-row p{margin:4px 0 8px;color:var(--muted)}
+.measurement-actions{display:flex;flex-wrap:wrap;gap:5px}
+.measurement-actions button{flex:1;min-height:38px}
+#maskLinkStatus{overflow-wrap:anywhere}
+@media(max-width:760px){.measurement-actions button{min-height:44px}.review-switch button{min-height:48px}}
