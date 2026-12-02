@@ -48,7 +48,7 @@ function currentId(){return S.entry?.id||null;}
 function newImageLoaded(){
  if(!S.image||lastImageId===S.image)return;
  lastImageId=S.image;extTool=null;qa('[data-ext-tool]').forEach(t=>{t.classList.remove('active');t.setAttribute('aria-pressed','false');});mask=null;qcHotspots=[];manualQuality=null;
- S.humanClassification=null;S.qcDecision=null;S.viewAdjustment={brightness:0,contrast:100,saturation:100};
+ S.humanClassification=null;S.qcDecision=null;$('qualityNote').value='';$('showQualityRegions').checked=false;dragBox=null;paint=null;S.viewAdjustment={brightness:0,contrast:100,saturation:100};
  S.previewProcessed=false;S.useProcessedForAI=false;
  for(const [id,v] of [['brightness',0],['contrast',100],['saturation',100]])$(id).value=v;
  $('previewProcessed').checked=false;$('useProcessedForAI').checked=false;
@@ -520,7 +520,7 @@ async function cameraCapture(){
 function init(){
  overlay=$('annotationOverlay');overlayCtx=overlay.getContext('2d');M.showLastTool=()=>{if(view==='capture')selectView('quality',false);};
  const cv=$('imageCanvas');cv.addEventListener('pointerdown',inputStart,true);cv.addEventListener('pointermove',inputMove,true);
- cv.addEventListener('pointerup',inputEnd,true);cv.addEventListener('pointercancel',inputEnd,true);
+ cv.addEventListener('pointerup',inputEnd,true);cv.addEventListener('pointercancel',event=>{if(!extTool)return;event.stopImmediatePropagation();dragBox=null;paint=null;redrawOverlay();},true);
  qa('[data-ext-tool]').forEach(b=>b.onclick=()=>{selectExtraTool(b.dataset.extTool);if(S.image)selectView('vision');});
  qa('[data-tool]').forEach(b=>b.addEventListener('click',()=>{
   extTool=null;qa('[data-ext-tool]').forEach(t=>{t.classList.remove('active');t.setAttribute('aria-pressed','false');});
