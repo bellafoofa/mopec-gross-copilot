@@ -257,6 +257,7 @@ function encodeImage(maxDim=700){
 }
 function analyze(){
  permissionThen(async()=>{
+ const startedAt=performance.now();
  if(state.working)return;
  if(state.analysis&&state.analysisKey===state.entry.id){openResults();toast('Showing the existing result for this image.');return;}
  state.working=true;$('aiBtn').disabled=true;$('aiBtn').textContent='Analyzing…';$('cancelAiBtn').hidden=false;
@@ -266,16 +267,17 @@ function analyze(){
  try{
   const image=encodeImage(740);
   if(!image)throw Error('Could not prepare image');
-  const res=await fetch('/api/v22/vision',{method:'POST',headers:{'Content-Type':'application/json'},
+  let res=await fetch('/api/focus/vision',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({image,source:'Gross specimen photograph; organ hint: '+(state.entry.organ||'unknown')}),
     signal:ctrl.signal});
+  if(res.status===404){res=await fetch('/api/v22/vision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image,source:'Gross specimen photograph; organ hint: '+(state.entry.organ||'unknown')}),signal:ctrl.signal});}
   const result=await res.json().catch(()=>({}));
   if(!res.ok)throw Error(result.error||'Model unavailable; use manual outline');
-  state.analysis=result;state.analysisKey=state.entry.id;
+  state.analysis=result;state.analysisKey=state.entry.id;state.analysisLatencyMs=Math.round(performance.now()-startedAt);
   state.regions=(result.candidates||[]).filter(x=>Array.isArray(x.box)&&x.box.length===4&&x.box.every(Number.isFinite))
   .map((x,i)=>({id:'AI-'+i,label:String(x.label||'Candidate region'),rationale:String(x.rationale||''),
     box:x.box.map(Number),status:'Pending',source:'AI',model:result.model||'Unknown'}));
-  setStatus('AI returned '+state.regions.length+' proposed regions · not clinically validated');
+  setStatus('AI returned '+state.regions.length+' proposed regions in '+(state.analysisLatencyMs/1000).toFixed(1)+'s · unvalidated');
   renderResults();openResults();draw();
  }catch(e){if(ctrl.signal.aborted){setStatus('AI analysis cancelled or timed out · image and annotations remain available');toast('AI unavailable. Continue with local QC or manual outline.');}
   else{setStatus('AI unavailable · manual tools remain available');toast(e.message);}}
@@ -432,7 +434,7 @@ async function askClippy(event){
  if(attach)permissionThen(submit);else submit();
 }
 async function send(question,attach){
- state.chatBusy=true;$('sendBtn').disabled=true;$('chatInput').value='';
+ state.chatBusy=true;const startedAt=performance.now();$('sendBtn').disabled=true;$('chatInput').value='';
  addMessage('user',question);
  const waiting=document.createElement('div');waiting.className='message assistant';waiting.textContent='Clippy is reviewing the request…';$('chatMessages').append(waiting);scrollChat();
  const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),58000);
@@ -440,13 +442,14 @@ async function send(question,attach){
   const payload={question,source:state.entry?'Gross research photograph · organ hint '+state.entry.organ:'No image attached',
     image:attach?encodeImage(560):'',conversation:state.chatHistory.slice(-4).map(x=>({role:x.role,content:x.content})),
     preliminary_analysis:state.analysis?{organ:state.analysis.organ_hypothesis,morphology:state.analysis.morphology}:null};
-  const response=await fetch('/api/v22/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:ctrl.signal});
+  let response=await fetch('/api/focus/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:ctrl.signal});
+  if(response.status===404)response=await fetch('/api/v22/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:ctrl.signal});
   const data=await response.json().catch(()=>({}));
   waiting.remove();
   if(!response.ok)throw Error(data.error||'Assistant request failed. Please try again.');
   const answer=String(data.answer||'No answer was returned.').slice(0,5000);
-  const id='CHAT-'+Date.now();
-  state.chatHistory.push({role:'user',content:question},{role:'assistant',content:answer,model:data.model||null,source_count:data.sources?.length||0,id});
+  const id='CHAT-'+Date.now();state.lastAssistantLatencyMs=Math.round(performance.now()-startedAt);
+  state.chatHistory.push({role:'user',content:question},{role:'assistant',content:answer,model:data.model||null,latency_ms:state.lastAssistantLatencyMs,source_count:data.sources?.length||0,id});
   state.chatHistory=state.chatHistory.slice(-16);
   addMessage('assistant',answer,data.sources||[],{recordId:id});
   $('chatModel').textContent=(data.model||'Research AI').replace(/^@cf\//,'');
@@ -475,7 +478,7 @@ function buildRecord(){
     image_width:state.naturalWidth,image_height:state.naturalHeight,
     source_caption_is_not_model_ground_truth:true},
   image_quality:state.qc||{status:'Not screened'},
-  vision_model:state.analysis?{model:state.analysis.model||'Unknown',status:state.analysis.status,
+  vision_model:state.analysis?{model:state.analysis.model||'Unknown',status:state.analysis.status,latency_ms:state.analysisLatencyMs||null,
     morphology_unvalidated:state.analysis.morphology||null,
     no_calibrated_confidence_available:true}:null,
   annotations:decisions,
