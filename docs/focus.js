@@ -66,6 +66,7 @@ function loadImage(src,meta){
    state.localConsent=meta.kind==='catalog';
    $('caseName').textContent=meta.name;
    $('caseSource').textContent=(meta.organ||'Organ not established')+' · '+(meta.origin||'Local image')+' · '+(meta.license||'Rights unverified');
+   $('includeImage').checked=true; // Current image questions inspect the image by default; user can turn it off for text-only.
    $('emptyState').hidden=true;$('imageContext').hidden=false;$('stageTools').hidden=false;
    $('imageBadge').textContent=img.naturalWidth+' × '+img.naturalHeight+' px';
    $('underbarRight').textContent=meta.kind==='catalog'?'Public reference · research only':'Locally selected · do not upload patient data';
@@ -441,7 +442,7 @@ async function send(question,attach){
  try{
   const payload={question,source:state.entry?'Gross research photograph · organ hint '+state.entry.organ:'No image attached',
     image:attach?encodeImage(560):'',conversation:state.chatHistory.slice(-4).map(x=>({role:x.role,content:x.content})),
-    preliminary_analysis:state.analysis?{organ:state.analysis.organ_hypothesis,morphology:state.analysis.morphology}:null};
+    preliminary_analysis:attach&&state.analysis?{organ:state.analysis.organ_hypothesis,morphology:state.analysis.morphology}:null};
   let response=await fetch(state.modelMode==='quick'?'/api/ask':'/api/focus/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:ctrl.signal});
   if(response.status===404)response=await fetch('/api/v22/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:ctrl.signal});
   const data=await response.json().catch(()=>({}));
@@ -542,7 +543,7 @@ function modelDialog(){
  openDialog('Research AI model',
   '<p>Select a model for the next analysis or Clippy answer. The choices have not been compared on an independent, expert-labeled gross pathology test set.</p>'+
   '<label class="checkline"><input type="radio" name="modelChoice" value="quick" '+(state.modelMode==='quick'?'checked':'')+'><span><strong>Quick preview</strong> — Mistral Small 3.1; faster on one public test photograph. Not verified as more clinically accurate.</span></label>'+
-  '<label class="checkline"><input type="radio" name="modelChoice" value="detailed" '+(state.modelMode==='detailed'?'checked':'')+'><span><strong>Detailed review</strong> — Qwen 3.8 27B; may be slower or time out. Not verified as more clinically accurate.</span></label>'+
+  '<label class="checkline"><input type="radio" name="modelChoice" value="detailed" '+(state.modelMode==='detailed'?'checked':'')+'><span><strong>Alternative model</strong> — Qwen 3.8 27B alternative; may be slower or time out. There is no evidence it is more clinically accurate.</span></label>'+
   '<div class="warning">Neither model provides validated pathology diagnosis, calibrated confidence or ground-truth segmentation masks.</div>'+
   '<div class="action-row"><button class="button strong" id="applyModel">Save preference</button></div>',()=>{
    $('applyModel').onclick=()=>{
