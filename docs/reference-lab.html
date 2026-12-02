@@ -22,7 +22,8 @@ const sources=[
 ];
 for(const [name,url,scope,labels,access] of sources){const row=document.createElement("div");row.className="source";const a=document.createElement("div"),h=document.createElement("h3"),s=document.createElement("small");if(url){const link=document.createElement("a");link.href=url;link.target="_blank";link.rel="noopener";link.textContent=name;h.append(link)}else h.textContent=name;s.textContent=scope;a.append(h,s);row.append(a);for(const v of [labels,access]){const p=document.createElement("p");p.textContent=v;row.append(p)}$("registry").append(row)}
 const license=document.createElement("p");const a=document.createElement("a");a.href="https://peir.path.uab.edu/wiki/Pathology_Education_Instructional_Resource:License";a.textContent="PEIR original license terms";license.append(a);$("registry").append(license);
-for(const t of document.querySelectorAll("[data-tab]"))t.onclick=()=>{for(const u of document.querySelectorAll("[data-tab]")){u.setAttribute("aria-selected",String(t===u));$(u.dataset.tab).hidden=t!==u}};
+function openTab(name){for(const u of document.querySelectorAll("[data-tab]")){const selected=u.dataset.tab===name;u.setAttribute("aria-selected",String(selected));$(u.dataset.tab).hidden=!selected}if(name==="compare"&&typeof draw==="function")requestAnimationFrame(draw)}
+for(const t of document.querySelectorAll("[data-tab]"))t.onclick=()=>openTab(t.dataset.tab);
 const text=v=>typeof v==="string"&&v.trim().length>0;
 const urlOK=v=>typeof v==="string"&&/^https?:\/\/[^\s/]+(?:\/[^\s]*)?$/i.test(v);
 function validBox(b,w,h){return Array.isArray(b)&&b.length===4&&b.every(Number.isFinite)&&b[0]>=0&&b[1]>=0&&b[2]>0&&b[3]>0&&b[0]+b[2]<=w&&b[1]+b[3]<=h}
@@ -53,4 +54,5 @@ function draw(){if(!comparison||!photo)return;const svg=$("overlay"),img=$("pict
 $("picture").onload=draw;window.addEventListener("resize",draw);
 $("score").onclick=()=>{clearScore();if(!photo){$("result").textContent="Load an image first.";return}const parse=s=>s.trim().split(/[,\s]+/).filter(Boolean).map(Number),a=parse($("ref").value),b=parse($("pred").value);if(!validBox(a,photo.width,photo.height)||!validBox(b,photo.width,photo.height)){$("result").textContent="Both boxes must lie within the original image and have positive dimensions.";return}if(!text($("evidence").value)||!$("kind").value){$("result").textContent="Document reference origin and source.";return}const value=iou(a,b);comparison={schema:"mopec-box-comparison/1",image:photo,reference:a,prediction:b,reference_source:$("evidence").value,reference_origin:$("kind").value,iou:value,scope:"Single paired localization; no independent verification"};draw();$("result").textContent="IoU: "+(value*100).toFixed(1)+"% · single pair, not clinical accuracy";$("scoreExport").disabled=false};
 $("scoreExport").onclick=()=>{if(comparison)save("box-comparison.json",comparison)};
+if(["sources","audit","compare","plan"].includes(location.hash.slice(1)))openTab(location.hash.slice(1));
 </script></body></html>
