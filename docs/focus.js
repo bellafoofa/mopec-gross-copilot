@@ -9,7 +9,7 @@ const state={
   working:false,request:null,chatBusy:false,chatHistory:[],chatFeedback:[],
   refImage:null,refFile:null,maskMetrics:null,mmPerPixel:null,scaleVerified:false,
   localConsent:false,reviewStatus:'Pending',reviewNotes:'',researchId:'TEST-'+Date.now(),
-  activePanel:null,showMenu:false,imageHash:null
+  activePanel:null,showMenu:false,imageHash:null,modelMode:'quick'
 };
 const canvas=$('imageCanvas'),ctx=canvas.getContext('2d',{alpha:false});
 let geometry={x:0,y:0,width:0,height:0,scale:1},drag=null,toastTimeout=null,objectURL=null;
@@ -259,21 +259,21 @@ function analyze(){
  permissionThen(async()=>{
  const startedAt=performance.now();
  if(state.working)return;
- if(state.analysis&&state.analysisKey===state.entry.id){openResults();toast('Showing the existing result for this image.');return;}
+ if(state.analysis&&state.analysisKey===state.entry.id+'|'+state.modelMode){openResults();toast('Showing the existing result for this image.');return;}
  state.working=true;$('aiBtn').disabled=true;$('aiBtn').textContent='Analyzing…';$('cancelAiBtn').hidden=false;
  setStatus('Research AI is analyzing the image…');
  const ctrl=new AbortController();state.request=ctrl;
  const timeout=setTimeout(()=>ctrl.abort('timeout'),55000);
  try{
-  const image=encodeImage(740);
+  const image=encodeImage(state.modelMode==='quick'?620:740);
   if(!image)throw Error('Could not prepare image');
-  let res=await fetch('/api/focus/vision',{method:'POST',headers:{'Content-Type':'application/json'},
+  let res=await fetch(state.modelMode==='quick'?'/api/vision':'/api/focus/vision',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({image,source:'Gross specimen photograph; organ hint: '+(state.entry.organ||'unknown')}),
     signal:ctrl.signal});
   if(res.status===404){res=await fetch('/api/v22/vision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image,source:'Gross specimen photograph; organ hint: '+(state.entry.organ||'unknown')}),signal:ctrl.signal});}
   const result=await res.json().catch(()=>({}));
   if(!res.ok)throw Error(result.error||'Model unavailable; use manual outline');
-  state.analysis=result;state.analysisKey=state.entry.id;state.analysisLatencyMs=Math.round(performance.now()-startedAt);
+  state.analysis=result;state.analysisKey=state.entry.id+'|'+state.modelMode;state.analysisLatencyMs=Math.round(performance.now()-startedAt);
   state.regions=(result.candidates||[]).filter(x=>Array.isArray(x.box)&&x.box.length===4&&x.box.every(Number.isFinite))
   .map((x,i)=>({id:'AI-'+i,label:String(x.label||'Candidate region'),rationale:String(x.rationale||''),
     box:x.box.map(Number),status:'Pending',source:'AI',model:result.model||'Unknown'}));
@@ -442,7 +442,7 @@ async function send(question,attach){
   const payload={question,source:state.entry?'Gross research photograph · organ hint '+state.entry.organ:'No image attached',
     image:attach?encodeImage(560):'',conversation:state.chatHistory.slice(-4).map(x=>({role:x.role,content:x.content})),
     preliminary_analysis:state.analysis?{organ:state.analysis.organ_hypothesis,morphology:state.analysis.morphology}:null};
-  let response=await fetch('/api/focus/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:ctrl.signal});
+  let response=await fetch(state.modelMode==='quick'?'/api/ask':'/api/focus/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:ctrl.signal});
   if(response.status===404)response=await fetch('/api/v22/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:ctrl.signal});
   const data=await response.json().catch(()=>({}));
   waiting.remove();
@@ -470,7 +470,7 @@ function buildRecord(){
     model:r.model,calibrated_confidence:null})),...state.manual.map(r=>({origin:'Manual contour',id:r.id,label:r.label,
     polygon_normalized_1000:normalizedPoints(r.points),status:r.status}))];
  return {
-  schema:'ltu-mopec-gross-copilot/focus-1.0',exported_at:new Date().toISOString(),research_only:true,
+  schema:'ltu-mopec-gross-copilot/focus-1.0',exported_at:new Date().toISOString(),research_only:true,model_preference:state.modelMode,
   patient_data_allowed:false,diagnosis_provided:false,clinical_validation_status:'NOT_VALIDATED',
   specimen:{research_id:state.researchId,source_image_id:entry.id||null,source_name:entry.name||null,
     organ_hint_from_source:entry.organ||null,source_url:entry.url||null,origin:entry.origin||null,
@@ -538,6 +538,24 @@ function calibrationDialog(){
   };
  });
 }
+function modelDialog(){
+ openDialog('Research AI model',
+  '<p>Select a model for the next analysis or Clippy answer. The choices have not been compared on an independent, expert-labeled gross pathology test set.</p>'+
+  '<label class="checkline"><input type="radio" name="modelChoice" value="quick" '+(state.modelMode==='quick'?'checked':'')+'><span><strong>Quick preview</strong> — Mistral Small 3.1; faster on one public test photograph. Not verified as more clinically accurate.</span></label>'+
+  '<label class="checkline"><input type="radio" name="modelChoice" value="detailed" '+(state.modelMode==='detailed'?'checked':'')+'><span><strong>Detailed review</strong> — Qwen 3.8 27B; may be slower or time out. Not verified as more clinically accurate.</span></label>'+
+  '<div class="warning">Neither model provides validated pathology diagnosis, calibrated confidence or ground-truth segmentation masks.</div>'+
+  '<div class="action-row"><button class="button strong" id="applyModel">Save preference</button></div>',()=>{
+   $('applyModel').onclick=()=>{
+    const choice=document.querySelector('input[name="modelChoice"]:checked')?.value||'quick';
+    if(choice!==state.modelMode&&state.regions.some(r=>['Accepted','Edited'].includes(r.status))&&
+       !confirm('The current accepted AI proposals came from a different model. Export your research review before re-analyzing. Continue?'))return;
+    state.modelMode=choice;state.analysisKey=null;closeDialog();
+    setStatus('Research AI model selected · '+(choice==='quick'?'quick preview':'detailed review')+' · no verified confidence');
+    toast('Next request uses '+(choice==='quick'?'quick research model':'detailed Qwen model')+'.');
+   };
+  });
+}
+
 function sourceDialog(){
  const s=state.entry||{};
  openDialog('Image source & privacy',
@@ -674,7 +692,7 @@ function wire(){
  for(const btn of document.querySelectorAll('[data-menu]'))btn.onclick=()=>{
   const type=btn.dataset.menu;hideMenu();
   if(type==='help')helpDialog();if(type==='source')sourceDialog();
-  if(type==='training')trainingDialog();if(type==='export')reviewDialog();
+  if(type==='training')trainingDialog();if(type==='model')modelDialog();if(type==='export')reviewDialog();
   if(type==='calibration')calibrationDialog();
  };
  $('closeDialog').onclick=closeDialog;
@@ -684,9 +702,10 @@ function wire(){
 }
 function init(){
  wire();resize();catalog();setTool('move');
- $('chatModel').textContent='Qwen research · citations require verification';
+ $('chatModel').textContent='Research AI · sources require verification';
  $('includeImage').checked=false;
  const menu=$('moreMenu');const b=document.createElement('button');b.type='button';b.setAttribute('role','menuitem');b.dataset.menu='calibration';b.textContent='Calibrate image scale';
+ const mb=document.createElement('button');mb.type='button';mb.setAttribute('role','menuitem');mb.textContent='Research AI model';mb.dataset.menu='model';menu.insertBefore(mb,menu.querySelector('[data-menu="training"]'));mb.onclick=()=>{hideMenu();modelDialog();};
  menu.insertBefore(b,menu.querySelector('[data-menu="export"]'));
  b.onclick=()=>{hideMenu();calibrationDialog();};
 }
