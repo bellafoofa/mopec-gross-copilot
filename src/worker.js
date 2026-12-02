@@ -35,6 +35,10 @@ export async function requestModel(env,messages,{vision=false,fetcher=fetch}={})
       // Workers AI binding has no exposed visitor credentials.
       const modelArgs={messages,stream:false,max_tokens:vision?1850:1250,temperature:vision?.1:.15};
       // Qwen v22 vision requests ask for JSON mode; provider output still needs verification.
+      if(cfg.model===V19_QWEN_MODEL){
+        modelArgs.reasoning_effort='low';
+        modelArgs.max_completion_tokens=vision?1400:1100;
+      }
       if(vision&&cfg.model===V19_QWEN_MODEL)modelArgs.response_format={type:'json_object'};
       const result=await env.AI.run(cfg.model,modelArgs);
       const content=normalizeContent(result?.response ?? result?.choices?.[0]?.message?.content ?? result);
