@@ -209,9 +209,9 @@ function renderSources(){
 }
 function renderModels(){
  return '<div class="full-columns"><section class="board"><h3>Assistant & vision models</h3>'+
- '<p>The existing Cloudflare Workers AI integration supports a fast multimodal research model without asking visitors to enter an API key. Availability and limits depend on the project account.</p>'+
- '<div class="source-card"><h3>Quick image review</h3><p>Mistral Small 3.1 (24B) is the default research model. It produced structured visual candidates in previous functionality tests. This does not establish diagnostic accuracy.</p></div>'+
- '<div class="source-card"><h3>Alternate image review</h3><p>Qwen 3.8 27B is configurable but has timed out in testing. Model comparison must use the same cases, tasks and reference annotations.</p></div>'+
+ '<p>Cloudflare Workers AI supplies no-user-key multimodal research models for public/authorized sample images. Free allocation and rate limits apply; this is not an approved hospital AI gateway.</p>'+
+ '<div class="source-card"><h3>Mopec Insight · default</h3><p>Llama 4 Scout (multimodal) completed one public kidney image analysis in about 9.6 seconds and an image-aware question in about 7.4 seconds. These are functional observations, not clinical-accuracy metrics.</p></div>'+
+ '<div class="source-card"><h3>Alternative models</h3><p>Mistral Small 3.1 and Qwen 3.8 27B remain selectable for controlled comparison. Qwen has timed out in testing. A meaningful accuracy comparison requires the same cases, tasks and independent expert annotations.</p></div>'+
  '<div class="source-card"><h3>Pixel segmentation</h3><p>SAM 2 is a candidate licensed foundation model for a future authenticated inference server. The current browser provides manual polygons, brush masks and color-region growing; it does <strong>not</strong> run SAM 2.</p></div>'+
  '<button class="button strong" id="openModelChoice">Change research AI model</button>'+
  '<p class="small">Cloudflare AI has free-tier constraints, not unlimited free use. Hospital deployment needs a security-approved service and funding plan.</p></section>'+
