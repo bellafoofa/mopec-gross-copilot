@@ -159,7 +159,7 @@ export async function ask(request,env,fetcher=fetch,{focused=false}={}){
   if(image&&(!/^data:image\/(jpeg|png|webp);base64,[\w+/=]+$/.test(image)||image.length>1_700_000))return json({error:'Expected a compressed JPEG/PNG/WebP image under 1.7MB'},400);
   const source=String(input?.source||'User-provided public research image').slice(0,180).replace(/[\r\n]/g,' ');
   const guides=focused&&image&&!/\b(sop|protocol|procedure|grossing|policy|guideline|checklist|workflow|specimen handling|sampling)\b/i.test(question)?[]:retrieveGuides(question);
-  const citations=guides.map(g=>({id:g.id,title:g.title,source_url:g.source_url,scope:'LTU student research draft; not clinically approved'}));
+  const citations=guides.map((g,i)=>({id:g.id,reference_number:i+1,title:g.title,source_url:g.source_url,scope:'LTU student research draft; not clinically approved'}));
   // A model's verbal percentage is not a calibrated probability.
   // Respond deterministically to confidence-calibration questions rather than requesting a made-up number.
   if(focused && /\b(confidence|calibrat(?:ed|ion|e)?|certainty|probability|reliability|accuracy score)\b/i.test(question) &&
@@ -243,12 +243,13 @@ export async function vision(request,env,fetcher=fetch,{allowNarrativeFallback=f
       if(!p||typeof p!=='object')return null;
       const values=Array.isArray(p.box)&&p.box.length===4&&p.box.every(v=>typeof v==='number')?p.box:[];
       if(values.length!==4 || !values.every(Number.isFinite))return null;
-      const [x,y,w,h]=values;if(w<15||h<15||x<0||y<0||x>1000||y>1000||Math.min(w,1000-x)<15||Math.min(h,1000-y)<15)return null;
-      return {id:'F'+(i+1),label:safeText(p.label,80),category:'Preliminary region',rationale:safeText(p.rationale,220),box:[x,y,Math.min(w,1000-x),Math.min(h,1000-y)],confidence:null,confidence_kind:'Not calibrated; no probability supplied',review:'Pending expert review'};
+      const [x,y,w,h]=values;if(w<15||h<15||x<0||y<0||x+w>1000||y+h>1000)return null;
+      const checked=filterUnsupportedGrossClaims(String(p.label||'')+'\n'+String(p.rationale||''));if(checked.removed_categories.length)return null;
+      return {id:'F'+(i+1),label:safeText(p.label,80),category:'Preliminary region',rationale:safeText(p.rationale,220),box:[x,y,w,h],confidence:null,confidence_kind:'Not calibrated; no probability supplied',review:'Pending expert review'};
     }).filter(Boolean):[];
     const mismatch=organMismatch(note,parsed.organ_hypothesis);
     if(mismatch){parsed.quality_flags=[...(Array.isArray(parsed.quality_flags)?parsed.quality_flags:[]),'Organ hypothesis conflicts with the selected specimen source'];parsed.organ_hypothesis='Uncertain (source conflict)';parsed.organ_visual_support_pct=null;parsed.possible_considerations=[];parsed.candidates=[];proposals=[];}
-    const considerations=Array.isArray(parsed.possible_considerations)?parsed.possible_considerations.slice(0,3).map(p=>({label:safeText(p.label,95),rationale:safeText(p.rationale,240),visual_support_pct:null,score_kind:'Not calibrated'})).filter(p=>p.label):[];
+    const considerations=!compact&&Array.isArray(parsed.possible_considerations)?parsed.possible_considerations.slice(0,3).filter(p=>p&&typeof p==='object').map(p=>({label:safeText(p.label,95),rationale:safeText(p.rationale,240),visual_support_pct:null,score_kind:'Not calibrated'})).filter(p=>p.label):[];
     return json({status:'preliminary',model:data.model||cfg.model,task:'gross-image feature proposal',organ_visual_support_pct:null,possible_considerations:considerations,organ_hypothesis:safeText(parsed.organ_hypothesis,80),morphology:safeText(filterUnsupportedGrossClaims(parsed.morphology).answer,500),quality_flags:Array.isArray(parsed.quality_flags)?parsed.quality_flags.slice(0,4).map(x=>safeText(x,100)):[],candidates:proposals,suggested_next_review:safeText(parsed.suggested_next_review,250),confidence:'Not calibrated',source:note});
   }catch(e){return json({error:'Vision service timed out or failed; local tissue isolation remains available.',type:'provider_timeout'},503)}
 }
