@@ -436,10 +436,10 @@ async function askInsight(event){
  if(attach)permissionThen(submit);else submit();
 }
 async function send(question,attach){
- state.chatBusy=true;const startedAt=performance.now();$('sendBtn').disabled=true;$('chatInput').value='';
+ state.chatBusy=true;const startedAt=performance.now();$('sendBtn').disabled=true;$('cancelChatBtn').hidden=false;$('chatInput').value='';
  addMessage('user',question);
  const waiting=document.createElement('div');waiting.className='message assistant';waiting.textContent='Insight is reviewing the request…';$('chatMessages').append(waiting);scrollChat();
- const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),58000);
+ const ctrl=new AbortController();state.chatRequest=ctrl;const timer=setTimeout(()=>ctrl.abort('timeout'),38000);
  try{
   const payload={question,source:state.entry?'Gross research photograph · organ hint '+state.entry.organ:'No image attached',
     image:attach?encodeImage(560):'',conversation:state.chatHistory.slice(-4).map(x=>({role:x.role,content:x.content})),
@@ -455,8 +455,8 @@ async function send(question,attach){
   state.chatHistory=state.chatHistory.slice(-16);
   addMessage('assistant',answer,(data.sources||[]).map(s=>({...s,scope:String(s.scope||'Research source').replace(/draft/gi,'unapproved reference note')})),{recordId:id});
   $('chatModel').textContent=(data.model||'Research AI').replace(/^@cf\//,'');
- }catch(e){waiting.remove();addMessage('assistant','I could not provide a verified response. '+(ctrl.signal.aborted?'The service timed out.':'The AI service is unavailable.')+' Refer to approved local guidance before any clinical action.');toast(String(e.message||e));}
- finally{clearTimeout(timer);state.chatBusy=false;$('sendBtn').disabled=false;$('chatInput').focus();}
+ }catch(e){waiting.remove();addMessage('assistant',ctrl.signal.aborted?'Request stopped or timed out. Your image and annotations are unchanged. Retry or use text-only mode.':'The assistant could not verify an answer. Try another model or consult an approved reference.');toast(ctrl.signal.aborted?'Insight stopped':'Insight is unavailable');}
+ finally{clearTimeout(timer);state.chatBusy=false;state.chatRequest=null;$('sendBtn').disabled=false;$('cancelChatBtn').hidden=true;$('chatInput').focus();}
 }
 
 
@@ -717,7 +717,7 @@ function wire(){
  $('undoBtn').onclick=undo;$('fitBtn').onclick=fit;
  $('zoomIn').onclick=()=>zoomBy(1.2);$('zoomOut').onclick=()=>zoomBy(1/1.2);
  $('reviewBtn').onclick=reviewDialog;
- $('chatForm').onsubmit=askInsight;
+ $('chatForm').onsubmit=askInsight;$('cancelChatBtn').onclick=()=>state.chatRequest?.abort('user-cancelled');
  $('chatInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();askInsight(e);}});
  $('moreBtn').onclick=()=>{
   $('moreMenu').hidden=!$('moreMenu').hidden;$('moreBtn').setAttribute('aria-expanded',String(!$('moreMenu').hidden));
