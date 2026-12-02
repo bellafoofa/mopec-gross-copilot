@@ -13,13 +13,13 @@ test('2.9 syntax and static controls',()=>{
 });
 test('region identifiers survive order, rename, supersession and trace',()=>{
  const state={regions:[{id:'a',source:'AI',label:'Rounded',status:'Pending',box:[0,0,100,100]},{id:'b',source:'AI',label:'Blue',status:'Pending',box:[500,0,100,100]},{id:'c',source:'AI',label:'Nodule',status:'Pending',box:[700,0,100,100]}],manual:[],measurements:[],selected:'a',naturalWidth:1000,naturalHeight:800};
- const f=new Function('state','analysisCurrent',between(b,'function ensureRegionNames(){','function activeContext(){')+';return {resolveRegion,regionBox,pointInContour};')(state,()=>true);
+ const f=new Function('state','analysisCurrent','geometryOK',between(b,'function ensureRegionNames(){','function activeContext(){')+';return {resolveRegion,regionBox,pointInContour};')(state,()=>true,({box})=>Array.isArray(box)&&box.length===4);
  assert.equal(f.resolveRegion('what is specifically "AI 3"',true).region.id,'c');
  state.regions[2].label='Renamed';state.regions.reverse();
  assert.equal(f.resolveRegion('what is AI 3?',true).region.label,'Renamed');
  assert.equal(f.resolveRegion('what is this region?',true).region.id,'a');
  state.regionContextId='c';assert.equal(f.resolveRegion('whole specimen?',true).region,null);assert.equal(f.resolveRegion('what is AI 1?',true).region.id,'a');
- state.regions.find(x=>x.id==='c').status='Superseded';assert.ok(f.resolveRegion('what is AI 3?',true).error);assert.ok(f.resolveRegion('AI 1 and AI 2?',true).error);assert.ok(f.resolveRegion('AI 1?',false).error);
+ state.regions.find(x=>x.id==='c').status='Superseded';assert.ok(f.resolveRegion('what is AI 3?',true).error);assert.equal(f.resolveRegion('AI 1 and AI 2?',true).regions.length,2);assert.ok(f.resolveRegion('AI 1?',false).error);
  state.manual.push({id:'trace',display_id:'AI 3',status:'Pending',points:[{x:100,y:100},{x:200,y:100},{x:200,y:200},{x:100,y:200}],derived_from:'c'});
  assert.equal(f.resolveRegion('AI 3?',true).region.id,'trace');assert.deepEqual(f.regionBox(state.manual[0]),[100,125,100,125]);assert.equal(f.pointInContour({x:150,y:150},state.manual[0].points),true);
 });
