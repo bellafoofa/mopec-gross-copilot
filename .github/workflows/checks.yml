@@ -39,5 +39,8 @@ jobs:
           python3 training/evaluate_segmentation_v22.py --self-test
           python3 -m py_compile training/audit_confidence.py
           python3 training/audit_confidence.py --self-test
+          python3 -m py_compile training/train_unet_baseline.py training/evaluate_clippy_rag.py
+          python3 training/train_unet_baseline.py --self-test
+          python3 training/evaluate_clippy_rag.py --self-test
       - name: Workstation wiring and backend regression tests
         run: npm test
