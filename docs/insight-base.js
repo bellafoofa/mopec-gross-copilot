@@ -186,7 +186,7 @@ function draw(){
   if(state.layerOptions?.regions===false)continue;
   if(r.status==='Rejected'||r.status==='Superseded')continue;
   if(state.isolateBox&&state.selected&&state.selected!==r.id)continue;
-  if(r.source==='AI'&&!analysisCurrent())continue;
+  if(r.source==='AI'&&(!analysisCurrent()||(r.analysis_input&&r.analysis_input!==state.analysisKey)))continue;
   const x=geometry.x+r.box[0]/1000*geometry.width,y=geometry.y+r.box[1]/1000*geometry.height;
   const width=r.box[2]/1000*geometry.width,height=r.box[3]/1000*geometry.height;
   ctx.save();ctx.strokeStyle=r.status==='Accepted'?'#83e5c8':r.review_tier==='broad'?'#a6c9eb':r.review_tier==='uncertain'?'#f3b98c':'#f0cd78';ctx.lineWidth=state.selected===r.id?3:1.5;ctx.globalAlpha=state.selected&&state.selected!==r.id ? .62 : 1;
@@ -261,7 +261,7 @@ canvas.addEventListener('pointerdown',e=>{
  const p=point(e);
  if(state.tool==='select'&&p.within){
   const g=geom(),nx=p.x/state.naturalWidth*1000,ny=p.y/state.naturalHeight*1000,tx=12/g.width*1000,ty=12/g.height*1000;
-  const visible=state.regions.filter(r=>r.box&&(r.source!=='AI'||analysisCurrent())&&r.status!=='Rejected'&&r.status!=='Superseded'&&state.layerOptions?.regions!==false&&(!state.isolateBox||!state.selected||state.selected===r.id));
+  const visible=state.regions.filter(r=>r.box&&(r.source!=='AI'||(analysisCurrent()&&(!r.analysis_input||r.analysis_input===state.analysisKey)))&&r.status!=='Rejected'&&r.status!=='Superseded'&&state.layerOptions?.regions!==false&&(!state.isolateBox||!state.selected||state.selected===r.id));
   const selected=visible.find(r=>r.id===state.selected);let handle=null;
   if(selected){const [x,y,w,h]=selected.box;for(const [a,z,k] of [[x,y,'nw'],[x+w,y,'ne'],[x,y+h,'sw'],[x+w,y+h,'se']])if(Math.abs(nx-a)<=tx&&Math.abs(ny-z)<=ty){handle=k;break;}}
   const hit=handle?selected:visible.filter(r=>nx>=r.box[0]&&nx<=r.box[0]+r.box[2]&&ny>=r.box[1]&&ny<=r.box[1]+r.box[3]).sort((a,b)=>a.box[2]*a.box[3]-b.box[2]*b.box[3])[0];
@@ -456,7 +456,7 @@ function analyze({force=false}={}){
  permissionThen(async()=>{
  if(state.working||!state.image)return;
  const inputImage=state.image,analysisKey=currentAnalysisKey(),startedAt=performance.now();
- if(!force&&analysisCurrent()&&state.analysis.candidates?.length&&state.analysis.localization_mode==='cloud'&&state.analysis.status==='preliminary'){state.layerOptions=state.layerOptions||{};state.layerOptions.regions=true;draw();openResults();return;}
+ if(!force&&analysisCurrent()&&state.analysis.candidates?.length&&state.analysis.localization_mode==='cloud'&&state.analysis.status==='preliminary'){state.layerOptions=state.layerOptions||{regions:true,labels:true,contours:true,measurements:true,mask:true,opacity:28};state.layerOptions.regions=true;draw();openResults();return;}
  const ctrl=new AbortController();state.request=ctrl;state.working=true;
  const button=$('aiBtn'),buttonHTML=button.innerHTML;button.disabled=true;button.textContent='Analyzing…';$('cancelAiBtn').hidden=false;
  const clock=$('analysisClock');clock.hidden=false;let phase='Finding structures';setStatus('Locating visible structures…');
@@ -481,7 +481,7 @@ function analyze({force=false}={}){
   const previous=(state.localizationRuns||[]).filter(r=>r.input_key===analysisKey&&!r.method).at(-1);result.repeatability=previous?{...repeatability(previous.displayed,result.candidates),incomplete_run:previous.status==='partial'||result.status==='partial'}:null;
   state.analysis=result;state.analysisKey=analysisKey;state.analysisLatencyMs=Math.round(detectedAt-startedAt);state.analysisTiming={encode_ms:Math.round(encodedAt-startedAt),request_ms:Math.round(detectedAt-encodedAt),parse_ms:0};
   if(result.candidates.length)state.regions=mergeFastRegions(state.regions,result.candidates,analysisKey,result.model||'Unknown',Date.now(),decision.retainPending);
-  state.layerOptions=state.layerOptions||{};state.layerOptions.regions=true;
+  state.layerOptions=state.layerOptions||{regions:true,labels:true,contours:true,measurements:true,mask:true,opacity:28};state.layerOptions.regions=true;
   ensureRegionNames();
   const selected=availableRegions().find(r=>r.id===state.selected)||availableRegions().find(r=>r.source==='AI');
   if(selected)chooseRegion(selected.id);else {state.selected=null;state.regionContextId=null;state.lastRegionId=null;syncRegionChip(null);}
@@ -544,7 +544,7 @@ function regionExtent(r){const box=regionBox(r);if(!geometryOK({box}))return '';
 function renderResults(){
  ensureRegionNames();
  if(state.regionContextId){const target=activeContext();if(!target){state.regionContextId=null;state.suppressAutoRegion=true;}syncRegionChip(target);}
- const visibleCount=[...state.regions,...state.manual].filter(r=>r.status!=='Rejected'&&r.status!=='Superseded'&&(r.source!=='AI'||analysisCurrent())).length;
+ const visibleCount=[...state.regions,...state.manual].filter(r=>r.status!=='Rejected'&&r.status!=='Superseded'&&(r.source!=='AI'||(analysisCurrent()&&(!r.analysis_input||r.analysis_input===state.analysisKey)))).length;
  $('regionCount').textContent=visibleCount||'';
  $('resultsCount').textContent=visibleCount?'('+visibleCount+')':'';
  const q=$('qcSummary');
@@ -568,7 +568,7 @@ function renderResults(){
 
  }
  $('refineBroad').hidden=!analysisCurrent()||!(state.analysis?.scope_excluded||[]).length;$('refineBroad').disabled=state.working;$('compareReference').hidden=!analysisCurrent();$('rerunAnalysis').hidden=!state.analysis;
- const list=$('regionsList'),items=currentFindings();const active=items.filter(r=>r.status!=='Rejected'&&(r.source!=='AI'||analysisCurrent()));if(!active.some(r=>r.id===state.selected))state.selected=active[0]?.id||null;const at=active.findIndex(r=>r.id===state.selected);$('findingPosition').textContent=at>=0?(at+1)+' / '+active.length+' findings':'0 findings';$('previousFinding').disabled=at<=0;$('nextFinding').disabled=at<0||at>=active.length-1;
+ const list=$('regionsList'),items=currentFindings();const active=items.filter(r=>r.status!=='Rejected'&&(r.source!=='AI'||(analysisCurrent()&&(!r.analysis_input||r.analysis_input===state.analysisKey))));if(!active.some(r=>r.id===state.selected))state.selected=active[0]?.id||null;const at=active.findIndex(r=>r.id===state.selected);$('findingPosition').textContent=at>=0?(at+1)+' / '+active.length+' findings':'0 findings';$('previousFinding').disabled=at<=0;$('nextFinding').disabled=at<0||at>=active.length-1;
  if(!items.length){list.innerHTML='<p class="muted">'+(state.analysis?'No usable locations returned. Open Assessment for the specimen interpretation, or retry Analyze image.':'No regions yet. Draw an outline or request preliminary AI suggestions.')+'</p>';return;}
  list.innerHTML='';
  for(const item of items){
@@ -576,9 +576,9 @@ function renderResults(){
   const wide=item.review_tier==='broad';el.innerHTML='<div class="region-top"><button class="region-title text-button" data-action="select" type="button">'+escapeHtml(regionName(item)+' · '+item.label)+'</button><span class="region-status">'+escapeHtml(item.status==='Pending'?(item.review_tier==='broad'?'Broad region':item.review_tier==='uncertain'?'Review':'Pending'):item.status)+'</span></div>'+
     '<p class="region-location">'+escapeHtml(regionSpatialInfo(item))+(regionExtent(item)?' · '+escapeHtml(regionExtent(item)):'')+'</p>'+
     '<div class="region-actions"><button data-action="locate" hidden>Locate</button><div class="region-primary"><button data-action="accept">✓ Accept</button><button data-action="reject">× Reject</button><button data-action="ask">Explain finding</button></div><details class="region-edit"><summary>Edit & measure</summary><div class="region-edit-grid"><button data-action="edit">'+(item.box?'Edit box':'Rename')+'</button><button data-action="rename">Rename</button><button data-action="trace">Trace boundary</button><button data-action="mask">Refine mask</button><button data-action="measure">Measure region</button></div></details></div>';
-  if(state.selected===item.id&&state.image&&geometryOK({box:regionBox(item)})){const preview=document.createElement('div');preview.className='region-preview';const im=document.createElement('img');im.alt='Crop of '+regionName(item);im.src=encodeRegion(regionBox(item));const note=document.createElement('div');const label=document.createElement('strong');label.textContent=item.model==='Local pixel contrast v1'?'Pixel contrast proposal':item.source==='AI'?'Proposed morphology':'Operator annotation';const copy=document.createElement('span');copy.textContent=item.model==='Local pixel contrast v1'?'Local image contrast only. Rename or reject after reviewing; not tissue classification.':item.source==='AI'?'Check this structure against the photograph before accepting.':'Review the selected region.';note.append(label,copy);preview.append(im,note);el.insertBefore(preview,el.querySelector('.region-actions'));}if(item.source==='AI'&&!analysisCurrent())el.querySelectorAll('button').forEach(btn=>btn.disabled=true);
+  if(state.selected===item.id&&state.image&&geometryOK({box:regionBox(item)})){const preview=document.createElement('div');preview.className='region-preview';const im=document.createElement('img');im.alt='Crop of '+regionName(item);im.src=encodeRegion(regionBox(item));const note=document.createElement('div');const label=document.createElement('strong');label.textContent=item.model==='Local pixel contrast v1'?'Pixel contrast proposal':item.source==='AI'?'Proposed morphology':'Operator annotation';const copy=document.createElement('span');copy.textContent=item.model==='Local pixel contrast v1'?'Local image contrast only. Rename or reject after reviewing; not tissue classification.':item.source==='AI'?'Check this structure against the photograph before accepting.':'Review the selected region.';note.append(label,copy);preview.append(im,note);el.insertBefore(preview,el.querySelector('.region-actions'));}if(item.source==='AI'&&(!analysisCurrent()||(item.analysis_input&&item.analysis_input!==state.analysisKey)))el.querySelectorAll('button').forEach(btn=>btn.disabled=true);
   el.querySelector('[data-action=select]').onclick=()=>el.querySelector('[data-action=locate]').click();el.querySelector('[data-action=locate]').onclick=()=>{chooseRegion(item.id);setTool('select');draw();renderResults();};
-  el.querySelector('[data-action=accept]').disabled=item.review_tier==='broad'||(item.source==='AI'&&!analysisCurrent());el.querySelector('[data-action=accept]').onclick=()=>reviewRegion(item.id,'Accepted');
+  el.querySelector('[data-action=accept]').disabled=item.review_tier==='broad'||(item.source==='AI'&&(!analysisCurrent()||(item.analysis_input&&item.analysis_input!==state.analysisKey)));el.querySelector('[data-action=accept]').onclick=()=>reviewRegion(item.id,'Accepted');
   el.querySelector('[data-action=edit]').onclick=()=>{if(item.box){state.selected=item.id;document.querySelector('[data-tool=select]').click();draw();renderResults();toast('Drag the box or its corner handles.');}else reviewRegion(item.id,'Edited');};
   el.querySelector('[data-action=mask]').hidden=item.status==='Rejected';el.querySelector('[data-action=mask]').onclick=()=>window.MopecInsightBridge?.editMaskFor?.(item.id);
   el.querySelector('[data-action=trace]').hidden=item.status==='Rejected'||!item.box;el.querySelector('[data-action=trace]').onclick=()=>reviewRegion(item.id,'Redraw');
@@ -593,7 +593,7 @@ function renderResults(){
  }
 }
 function currentFindings(){return [...state.regions,...state.manual].filter(r=>r.status!=='Superseded').sort((a,b)=>Number(b.status==='Pending'||b.status==='Edited')-Number(a.status==='Pending'||a.status==='Edited'));}
-function stepFinding(delta){const a=currentFindings().filter(r=>r.status!=='Rejected'&&(r.source!=='AI'||analysisCurrent()));const i=a.findIndex(r=>r.id===state.selected);const n=a[i+delta];if(!n)return;chooseRegion(n.id);renderResults();draw();document.querySelector('.region.selected')?.scrollIntoView({block:'nearest'});}
+function stepFinding(delta){const a=currentFindings().filter(r=>r.status!=='Rejected'&&(r.source!=='AI'||(analysisCurrent()&&(!r.analysis_input||r.analysis_input===state.analysisKey))));const i=a.findIndex(r=>r.id===state.selected);const n=a[i+delta];if(!n)return;chooseRegion(n.id);renderResults();draw();document.querySelector('.region.selected')?.scrollIntoView({block:'nearest'});}
 function appendInline(root,text){
  const parts=String(text).split(/(\*\*[^*]+\*\*)/g);
  for(const part of parts){
@@ -682,7 +682,7 @@ function ensureRegionNames(){
  for(const r of [...state.regions,...state.manual]){if(!r.display_id)r.display_id=(r.source==='AI'?'AI ':'M ')+(++serial[r.source==='AI'?'AI':'M']);}
 }
 function regionName(r){ensureRegionNames();return r?.display_id||'Region';}
-function availableRegions(){return [...state.regions,...state.manual].filter(r=>r.status!=='Rejected'&&r.status!=='Superseded'&&(r.source!=='AI'||analysisCurrent()));}
+function availableRegions(){return [...state.regions,...state.manual].filter(r=>r.status!=='Rejected'&&r.status!=='Superseded'&&(r.source!=='AI'||(analysisCurrent()&&(!r.analysis_input||r.analysis_input===state.analysisKey))));}
 function pointInContour(p,points){let inside=false;for(let i=0,j=points.length-1;i<points.length;j=i++){const a=points[i],z=points[j];if((a.y>p.y)!==(z.y>p.y)&&p.x<(z.x-a.x)*(p.y-a.y)/(z.y-a.y)+a.x)inside=!inside;}return inside;}
 function regionBox(r){
  if(!r)return null;if(r.box)return r.box;
@@ -819,7 +819,7 @@ function buildRecord(){
 }
 
 
-function quantifiableFindings(){return currentFindings().filter(r=>r.status==='Accepted'&&(r.source!=='AI'||analysisCurrent()));}
+function quantifiableFindings(){return currentFindings().filter(r=>r.status==='Accepted'&&(r.source!=='AI'||(analysisCurrent()&&(!r.analysis_input||r.analysis_input===state.analysisKey))));}
 function currentQuantification(){return state.quantification?.signature===quantificationSignature()?state.quantification:null;}
 function quantificationSnapshot(){const q=currentQuantification();return q?JSON.stringify({counts:q.counts,areas:q.areas}):null;}
 function quantificationSignature(){return JSON.stringify({image:state.entry?.id,scale:state.mmPerPixel,verified:state.scaleVerified,regions:quantifiableFindings().map(r=>({id:r.id,label:r.label,box:r.box,points:r.points}))});}
@@ -909,7 +909,7 @@ function compareModelsDialog(){
 }
 
 function reviewedObservations(){
- return currentFindings().filter(r=>r.status==='Accepted'&&(r.source!=='AI'||analysisCurrent())).map(r=>r.label);
+ return currentFindings().filter(r=>r.status==='Accepted'&&(r.source!=='AI'||(analysisCurrent()&&(!r.analysis_input||r.analysis_input===state.analysisKey)))).map(r=>r.label);
 }
 function defaultGrossText(){
  const a=reviewedObservations();const m=state.measurements.map(m=>(m.name||m.display_id||'Distance')+': '+labelMeasure(m)+(m.region_geometry_review_required?' (region edited; verify endpoints)':''));const q=state.quantification?.signature===quantificationSignature()?state.quantification:null;
@@ -933,7 +933,7 @@ function grossDialog(){
 }
 function saveAnnotatedImage(){
  if(!state.image)return toast('Open a specimen first.');
- const accepted=currentFindings().filter(r=>r.status==='Accepted'&&(r.source!=='AI'||analysisCurrent()));
+ const accepted=currentFindings().filter(r=>r.status==='Accepted'&&(r.source!=='AI'||(analysisCurrent()&&(!r.analysis_input||r.analysis_input===state.analysisKey))));
  if(!accepted.length&&!state.measurements.length)return toast('Accept an annotation or record a measurement first.');
  const f=Math.min(1,2200/Math.max(state.naturalWidth,state.naturalHeight));const c=document.createElement('canvas');c.width=Math.round(state.naturalWidth*f);c.height=Math.round(state.naturalHeight*f);const x=c.getContext('2d');x.drawImage(state.image,0,0,c.width,c.height);const size=Math.max(12,Math.round(c.width/75));x.font='600 '+size+'px sans-serif';x.lineWidth=Math.max(2,c.width/500);x.strokeStyle='#6de0bb';
  for(const r of accepted){if(r.box){const [a,z,w,h]=r.box;const left=a*c.width/1000,top=z*c.height/1000;x.strokeRect(left,top,w*c.width/1000,h*c.height/1000);const label=fitLabel(r.label,c.width-24,t=>x.measureText(t).width),tw=x.measureText(label).width+10,l=Math.min(left,c.width-tw),t=Math.max(0,top-size-8);x.fillStyle='#17252d';x.fillRect(l,t,tw,size+8);x.fillStyle='#fff';x.fillText(label,l+5,t+size+2);}else if(r.points?.length){x.beginPath();r.points.forEach((p,i)=>i?x.lineTo(p.x*f,p.y*f):x.moveTo(p.x*f,p.y*f));x.closePath();x.stroke();}}
