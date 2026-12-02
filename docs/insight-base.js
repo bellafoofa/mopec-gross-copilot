@@ -340,11 +340,15 @@ function renderResults(){
  const x=$('modelSummary');
  x.hidden=!state.analysis;
  if(state.analysis){
-  x.innerHTML='<h3>AI observations <span class="muted">· preliminary</span></h3>'+
-   (state.analysis.morphology?'<p>'+escapeHtml(state.analysis.morphology)+'</p>':'')+
-   '<p class="muted">Model: '+escapeHtml(state.analysis.model||'Not identified')+' · Calibrated confidence unavailable</p>'+
-   ((state.analysis.quality_flags||[]).length?'<p>Model QC notes: '+state.analysis.quality_flags.map(escapeHtml).join('; ')+'</p>':'')+
-   '<p class="muted">Source labels are not independent ground truth. No diagnosis is established here.</p>';
+  const a=state.analysis;
+  const readable=(a.morphology||'No specific gross-image description was returned.').split(/(?<=[.!?])\s+(?=[A-Z])/).filter(Boolean).slice(0,8).map(sentence=>'<p>'+escapeHtml(sentence)+'</p>').join('');
+  x.innerHTML='<h3>Image analysis <span class="muted">· AI proposal</span></h3>'+
+    '<div class="finding-group"><div class="finding-label">VISUAL DESCRIPTION TO VERIFY</div>'+readable+'</div>'+
+    '<div class="finding-group"><div class="finding-label">SOURCE / ORGAN CHECK</div><p>Source label: '+escapeHtml(state.entry?.organ||'Unknown')+' · AI hypothesis: '+escapeHtml(a.organ_hypothesis||'Not established')+'</p></div>'+
+    ((a.quality_flags||[]).length?'<div class="finding-group"><div class="finding-label">MODEL QA NOTES</div>'+a.quality_flags.map(t=>'<p>• '+escapeHtml(t)+'</p>').join('')+'</div>':'')+
+    '<div class="finding-group"><div class="finding-label">MODEL & STATUS</div><p>'+escapeHtml(a.model||'Unidentified')+'</p><p>Calibrated diagnostic confidence: <strong>not available</strong> · '+state.regions.length+' candidate regions.</p></div>'+
+    '<p class="result-qualifier">Review morphology against the original photo. No source caption, image-only impression or AI region establishes clinical ground truth.</p>';
+
  }
  const list=$('regionsList'),items=[...state.regions,...state.manual];
  if(!items.length){list.innerHTML='<p class="muted">'+(state.analysis?'No structured regions proposed. Use Outline to mark a visible structure.':'No regions yet. Draw an outline or request preliminary AI suggestions.')+'</p>';return;}
@@ -352,9 +356,10 @@ function renderResults(){
  for(const item of items){
   const el=document.createElement('article');el.className='region'+(item.status==='Accepted'?' reviewed':'');
   el.innerHTML='<div class="region-top"><span class="region-title">'+escapeHtml(item.label)+'</span><span class="region-status">'+escapeHtml(item.status)+'</span></div>'+
-    '<p>'+(item.source==='AI'?'AI proposal · '+escapeHtml(item.rationale||'Review the image'):'Manual outline · not independently reviewed')+'</p>'+
+    '<p>'+(item.source==='AI'?'AI suggested region · '+escapeHtml(item.rationale||'Review the image'):
+    item.source==='Manual'?'User-drawn detection box · '+escapeHtml(item.rationale||'Review coordinates'):'Human-drawn outline · independent reference not established')+'</p>'+
     '<div class="region-actions"><button data-action="locate">Locate</button><button data-action="accept">Accept</button><button data-action="edit">'+(item.source==='AI'?'Redraw':'Rename')+'</button><button data-action="reject">Reject</button></div>';
-  el.querySelector('[data-action=locate]').onclick=()=>{state.selected=item.id;draw();setPanel(null);};
+  el.querySelector('[data-action=locate]').onclick=()=>{state.selected=item.id;draw();};
   el.querySelector('[data-action=accept]').onclick=()=>reviewRegion(item.id,'Accepted');
   el.querySelector('[data-action=edit]').onclick=()=>reviewRegion(item.id,item.source==='AI'?'Redraw':'Edited');
   el.querySelector('[data-action=reject]').onclick=()=>reviewRegion(item.id,'Rejected');
@@ -466,7 +471,7 @@ function downloadJson(name,obj){
 function normalizedPoints(points){return points.map(p=>[+((p.x/state.naturalWidth)*1000).toFixed(3),+((p.y/state.naturalHeight)*1000).toFixed(3)]);}
 function buildRecord(){
  const entry=state.entry||{};
- const decisions=[...state.regions.map(r=>({origin:'AI proposal',id:r.id,label:r.label,box_xywh_normalized_1000:r.box,status:r.status,rationale:r.rationale,
+ const decisions=[...state.regions.map(r=>({origin:r.source==='Manual'?'Human detection box':'AI proposal',id:r.id,label:r.label,box_xywh_normalized_1000:r.box,status:r.status,rationale:r.rationale,
     model:r.model,calibrated_confidence:null})),...state.manual.map(r=>({origin:'Manual contour',id:r.id,label:r.label,
     polygon_normalized_1000:normalizedPoints(r.points),status:r.status}))];
  return {
