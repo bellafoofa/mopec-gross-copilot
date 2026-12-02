@@ -16,6 +16,8 @@ test('v22 is a real workstation built on original clinical research modules',()=
  assert.match(html,/workstation-v14\.js/);
  assert.match(html,/practice-v22\.css/);
  assert.match(html,/practice-v22\.js/);
+ assert.match(html,/classic-v21-v22\.js/);
+ assert.doesNotMatch(html,/src="\/classic-v21\.js/);
  assert.match(html,/workstation-analysis-v22\.js/);
  assert.doesNotMatch(html,/synthetic-demonstration\.svg|cartoon kidney/i);
 });
