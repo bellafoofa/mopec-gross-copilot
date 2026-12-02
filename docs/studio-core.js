@@ -267,12 +267,12 @@ function analyze(){
  const ctrl=new AbortController();state.request=ctrl;
  const timeout=setTimeout(()=>ctrl.abort('timeout'),55000);
  try{
-  const image=encodeImage(state.modelMode==='quick'?620:740);
+  const image=encodeImage(state.modelMode==='quick'?620:state.modelMode==='mistral'?620:740);
   if(!image)throw Error('Could not prepare image');
-  let res=await fetch(state.modelMode==='quick'?'/api/focus/vision-fast':'/api/focus/vision',{method:'POST',headers:{'Content-Type':'application/json'},
+  let res=await fetch(state.modelMode==='quick'?'/api/insight/vision':state.modelMode==='mistral'?'/api/focus/vision-fast':'/api/focus/vision',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({image,source:'Gross specimen photograph; organ hint: '+(state.entry.organ||'unknown')}),
     signal:ctrl.signal});
-  if(res.status===404){res=await fetch(state.modelMode==='quick'?'/api/vision':'/api/v22/vision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image,source:'Gross specimen photograph; organ hint: '+(state.entry.organ||'unknown')}),signal:ctrl.signal});}
+  if(res.status===404){res=await fetch(state.modelMode==='detailed'?'/api/v22/vision':'/api/vision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image,source:'Gross specimen photograph; organ hint: '+(state.entry.organ||'unknown')}),signal:ctrl.signal});}
   const result=await res.json().catch(()=>({}));
   if(!res.ok)throw Error(result.error||'Model unavailable; use manual outline');
   state.analysis=result;state.analysisKey=state.entry.id+'|'+state.modelMode;state.analysisLatencyMs=Math.round(performance.now()-startedAt);
@@ -444,8 +444,8 @@ async function send(question,attach){
   const payload={question,source:state.entry?'Gross research photograph · organ hint '+state.entry.organ:'No image attached',
     image:attach?encodeImage(560):'',conversation:state.chatHistory.slice(-4).map(x=>({role:x.role,content:x.content})),
     preliminary_analysis:attach&&state.analysis?{organ:state.analysis.organ_hypothesis,morphology:state.analysis.morphology}:null};
-  let response=await fetch(state.modelMode==='quick'?'/api/focus/ask-fast':'/api/focus/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:ctrl.signal});
-  if(response.status===404)response=await fetch(state.modelMode==='quick'?'/api/ask':'/api/v22/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:ctrl.signal});
+  let response=await fetch(state.modelMode==='quick'?'/api/insight/ask':state.modelMode==='mistral'?'/api/focus/ask-fast':'/api/focus/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:ctrl.signal});
+  if(response.status===404)response=await fetch(state.modelMode==='detailed'?'/api/v22/ask':'/api/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:ctrl.signal});
   const data=await response.json().catch(()=>({}));
   waiting.remove();
   if(!response.ok)throw Error(data.error||'Assistant request failed. Please try again.');
@@ -546,17 +546,18 @@ function calibrationDialog(){
 function modelDialog(){
  openDialog('Research AI model',
   '<p>Select a model for the next analysis or Insight answer. The choices have not been compared on an independent, expert-labeled gross pathology test set.</p>'+
-  '<label class="checkline"><input type="radio" name="modelChoice" value="quick" '+(state.modelMode==='quick'?'checked':'')+'><span><strong>Quick preview</strong> — Mistral Small 3.1; faster on one public test photograph. Not verified as more clinically accurate.</span></label>'+
+  '<label class="checkline"><input type="radio" name="modelChoice" value="quick" '+(state.modelMode==='quick'?'checked':'')+'><span><strong>Mopec Insight default</strong> — Llama 4 Scout multimodal; observed 9.6s image analysis on one public kidney test. Not clinically validated.</span></label>'+ 
+  '<label class="checkline"><input type="radio" name="modelChoice" value="mistral" '+(state.modelMode==='mistral'?'checked':'')+'><span><strong>Alternate rapid model</strong> — Mistral Small 3.1. Available for comparison; no verified accuracy ranking.</span></label>'+
   '<label class="checkline"><input type="radio" name="modelChoice" value="detailed" '+(state.modelMode==='detailed'?'checked':'')+'><span><strong>Alternative model</strong> — Qwen 3.8 27B alternative; may be slower or time out. There is no evidence it is more clinically accurate.</span></label>'+
-  '<div class="warning">Neither model provides validated pathology diagnosis, calibrated confidence or ground-truth segmentation masks.</div>'+
+  '<div class="warning">These models are generic research vision-language models, not expert-validated pathology classifiers, detectors, or segmentation systems. No calibrated diagnostic confidence is available.</div>'+
   '<div class="action-row"><button class="button strong" id="applyModel">Save preference</button></div>',()=>{
    $('applyModel').onclick=()=>{
     const choice=document.querySelector('input[name="modelChoice"]:checked')?.value||'quick';
     if(choice!==state.modelMode&&state.regions.some(r=>['Accepted','Edited'].includes(r.status))&&
        !confirm('The current accepted AI proposals came from a different model. Export your research review before re-analyzing. Continue?'))return;
     state.modelMode=choice;state.analysisKey=null;closeDialog();
-    setStatus('Research AI model selected · '+(choice==='quick'?'quick preview':'detailed review')+' · no verified confidence');
-    toast('Next request uses '+(choice==='quick'?'quick research model':'detailed Qwen model')+'.');
+    setStatus('Research AI model selected · '+(choice==='quick'?'Llama Scout':choice==='mistral'?'Mistral':'Qwen')+' · no verified confidence');
+    toast('Next request uses '+(choice==='quick'?'Llama 4 Scout':choice==='mistral'?'Mistral Small':'Qwen')+'.');
    };
   });
 }
