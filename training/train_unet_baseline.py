@@ -46,6 +46,13 @@ def validate_manifest(rows,root):
         if not r.get("sha256") or not r.get("mask_sha256"):
             raise ValueError("Run the manifest verifier and record content hashes first")
         im=safe_path(root,r["image"]);mask=safe_path(root,r["mask"])
+        for verified_file,expected_hash in ((im,r["sha256"]),(mask,r["mask_sha256"])):
+            digest=hashlib.sha256()
+            with verified_file.open("rb") as file:
+                for block in iter(lambda:file.read(1024*1024),b""):
+                    digest.update(block)
+            if digest.hexdigest()!=expected_hash:
+                raise ValueError("SHA-256 mismatch: "+str(verified_file)+"; do not train on changed data")
         if im.suffix.lower() not in (".jpg",".jpeg",".png",".webp",".tif",".tiff"):
             raise ValueError("Unsupported image format")
         if mask.suffix.lower() not in (".png",".tif",".tiff"):
@@ -169,7 +176,7 @@ def self_test():
         (root/"1.png").write_bytes(b"test")
         rows=[{"case_id":f"CASE{i}","split":sp,"annotation_status":"reviewed",
              "image":"1.png","mask":"1.png","license":"Permission record",
-             "source_url":"https://example.org/test","sha256":"x","mask_sha256":"x"}
+             "source_url":"https://example.org/test","sha256":hashlib.sha256(b"test").hexdigest(),"mask_sha256":hashlib.sha256(b"test").hexdigest()}
               for i,sp in enumerate(["train","validation","test"])]
         splits=validate_manifest(rows,root)
         assert all(len(v)==1 for v in splits.values())
