@@ -3,8 +3,31 @@
 const M=window.MopecStudio,S=M.state,$=id=>document.getElementById(id);
 let quality=null,qualityDecision='Needs review',original=null,transform={brightness:100,contrast:100,saturation:100,rotate:0,cropLeft:0,cropTop:0,cropRight:0,cropBottom:0},processedHistory=[];
 const esc=v=>String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[x]));
+const qcOverlay=document.createElement('canvas');
+qcOverlay.id='qcOverlay';
+Object.assign(qcOverlay.style,{position:'absolute',inset:'0',width:'100%',height:'100%',pointerEvents:'none',zIndex:'2'});
+$('imageStage').insertBefore(qcOverlay,$('imageContext'));
+let qualityVisible=false;
+function drawLargeQC(){
+ const rect=$('imageCanvas').getBoundingClientRect(),dpr=Math.min(2,window.devicePixelRatio||1);
+ if(!rect.width||!rect.height)return;
+ qcOverlay.width=Math.round(rect.width*dpr);qcOverlay.height=Math.round(rect.height*dpr);
+ const c=qcOverlay.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,rect.width,rect.height);
+ if(!qualityVisible||!quality||!S.image)return;
+ const geo=M.geom();
+ for(const tile of quality.tiles){
+  if(tile.bright<=.15&&tile.dark<=.50)continue;
+  const x=geo.x+tile.tx*geo.width/6,y=geo.y+tile.ty*geo.height/6;
+  const bw=geo.width/6,bh=geo.height/6;
+  c.strokeStyle=tile.bright>.15?'#ffca72':'#84cef7';
+  c.fillStyle=tile.bright>.15?'rgba(235,168,78,.10)':'rgba(98,166,220,.10)';
+  c.fillRect(x,y,bw,bh);c.lineWidth=2;c.strokeRect(x,y,bw,bh);
+ }
+}
+function showQualityOverlay(show){qualityVisible=Boolean(show);drawLargeQC();}
+
 function resetForImage(){
- quality=null;qualityDecision='Needs review';
+ quality=null;qualityDecision='Needs review';qualityVisible=false;drawLargeQC();
  if(!S.entry?.derived){original=S.image?{image:S.image,meta:S.entry}:null;processedHistory=[];}
  transform={brightness:100,contrast:100,saturation:100,rotate:0,cropLeft:0,cropTop:0,cropRight:0,cropBottom:0};
 }
@@ -75,7 +98,7 @@ function renderQuality(){
  '<div class="metric"><strong>'+q.edgeVariance.toFixed(1)+'</strong><span>Edge-detail heuristic</span></div>'+
  '<div class="metric"><strong>'+q.clippedBrightPct+'%</strong><span>Clipped highlights</span></div>'+
  '<div class="metric"><strong>'+q.darkPct+'%</strong><span>Dark pixels</span></div></div>'+
- '<h3>Possible defect locations</h3><canvas id="qcHeatmap" class="qc-heatmap"></canvas>'+
+ '<h3>Possible defect locations</h3><canvas id="qcHeatmap" class="qc-heatmap"></canvas>'+'<label class="checkline"><input id="qualityOverlayToggle" type="checkbox" checked> Show flagged tiles on large image</label>'+
  '<p class="qc-key">Amber: high bright-pixel fraction · Blue: high dark-pixel fraction. Screening proxies only.</p>'+
  (q.flags.length?q.flags.map(f=>'<div class="detail-alert"><strong>'+esc(f.description)+'</strong><p>'+esc(f.advice)+'</p></div>').join(''):
  '<div class="detail-good">No threshold flags were raised. Verify sharpness, focus, image completeness, scale and orientation manually.</div>')+
@@ -88,9 +111,12 @@ function renderQuality(){
  '<div class="detail-rule"></div><button class="button subtle" id="toPreprocess">Open preprocessing</button>';
 }
 function wireQuality(){
+ $('qualityOverlayToggle')?.addEventListener('change',e=>showQualityOverlay(e.target.checked));
+ if(quality)$('qualityOverlayToggle')?.setAttribute('checked','');
  $('qualityRun')?.addEventListener('click',()=>{
   if(!S.image)return M.toast('Open an image first.');
   localQuality();M.setStatus('Image quality screen completed · '+quality.flags.length+' advisory flag(s)');
+  qualityVisible=true;drawLargeQC();
   window.dispatchEvent(new Event('mopecstudio:quality-check'));
  });
  $('qualityReview')?.addEventListener('click',()=>{if(!quality)return M.toast('Run image inspection first.');M.openResults();});
@@ -100,7 +126,7 @@ function wireQuality(){
    M.toast('Image disposition saved in session. No source image was deleted.');
  });
  $('toPreprocess')?.addEventListener('click',()=>window.MopecStudioNav?.show('preprocess'));
- drawQualityMap();
+ drawQualityMap();drawLargeQC();
 }
 function prepValues(){
  return[['brightness',70,135,1],['contrast',70,135,1],['saturation',70,130,1]]
@@ -215,6 +241,11 @@ function wireReview(){
 function getQC(){return quality;}
 function getTransformHistory(){return processedHistory.slice();}
 window.MopecStudioWorkbench={renderQuality,wireQuality,renderPreprocess,wirePreprocess,renderAnalysis,wireAnalysis,renderReview,wireReview,
- localQuality,getQC,getTransformHistory,resetForImage};
+ localQuality,getQC,getTransformHistory,resetForImage,showQualityOverlay,drawLargeQC};
 window.addEventListener('mopecstudio:case',resetForImage);
+new ResizeObserver(drawLargeQC).observe($('imageStage'));
+$('imageCanvas').addEventListener('pointermove',()=>requestAnimationFrame(drawLargeQC));
+$('imageCanvas').addEventListener('wheel',()=>requestAnimationFrame(drawLargeQC));
+for(const id of ['zoomIn','zoomOut','fitBtn'])$(id)?.addEventListener('click',()=>requestAnimationFrame(drawLargeQC));
+
 })();
