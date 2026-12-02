@@ -72,6 +72,8 @@ function capture(){
  $('v22ClearSave').onclick=()=>{localStorage.removeItem(SAVE_KEY);tell('Saved public practice case cleared.');};
  const v=new URL(location.href).searchParams.get('case');
  if(['kidney-cysts','kidney-rcc','kidney-neoplasm'].includes(v))$('v22Select').value=v;
+ const refreshPreview=()=>{const id=$('v22Select').value,entry=S().catalog?.find(x=>x.id===id);const pic=root.querySelector('.v22-source-img img'),caption=root.querySelector('.v22-source-img figcaption');if(pic){pic.src='/api/specimen?id='+encodeURIComponent(id);pic.alt='Gross pathology source image for '+(entry?.name||id);}if(caption)caption.textContent=(entry?.origin||'Public source')+' · '+(entry?.name||id)+' · source metadata, not AI findings';};
+ $('v22Select').addEventListener('change',refreshPreview);refreshPreview();
 }
 function clippy(){
  const aside=$('assistant');if(!aside||$('v22Coach'))return;
