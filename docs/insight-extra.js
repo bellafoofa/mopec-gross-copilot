@@ -46,15 +46,15 @@ function renderPanel(){
 }
 function currentId(){return S.entry?.id||null;}
 function newImageLoaded(){
- if(!S.image||lastImageId===currentId())return;
- lastImageId=currentId();mask=null;qcHotspots=[];manualQuality=null;
+ if(!S.image||lastImageId===S.image)return;
+ lastImageId=S.image;extTool=null;qa('[data-ext-tool]').forEach(t=>{t.classList.remove('active');t.setAttribute('aria-pressed','false');});mask=null;qcHotspots=[];manualQuality=null;
  S.humanClassification=null;S.qcDecision=null;S.viewAdjustment={brightness:0,contrast:100,saturation:100};
  S.previewProcessed=false;S.useProcessedForAI=false;
  for(const [id,v] of [['brightness',0],['contrast',100],['saturation',100]])$(id).value=v;
  $('previewProcessed').checked=false;$('useProcessedForAI').checked=false;
  maskCanvas();redrawOverlay();renderPanel();
  if(window.innerWidth>1050&&$('sidePanel').hidden&&view==='capture')M.setPanel('chat');
- try{M.qc({show:false});}catch(err){toast('Automatic quality screen could not run.');}
+ try{M.qc({show:false});detailedQuality();}catch(err){toast('Automatic quality screen could not run.');}
 }
 function maskCanvas(){
  if(!S.image){mask=null;return;}
