@@ -207,6 +207,7 @@ function attachWorkingMask(){
  if(!confirm('Attach the visible working mask to '+M.regionName(r)+'? The region will require review again.'))return;
  M.rememberEdit(true);r.mask_rle=record;r.mask_geometry_review_required=false;r.status='Edited';M.renderResults();M.draw();refreshMaskLink();toast('Mask attached to '+M.regionName(r)+'; review the boundary.');
 }
+function editMaskFor(id){const r=M.availableRegions().find(x=>x.id===id);if(!r)return;if(maskHasPaint()&&!confirm('Replace the working mask? Any already attached region mask is preserved.'))return;M.chooseRegion(id);M.rememberEdit(true);mask.getContext('2d').clearRect(0,0,maskWidth,maskHeight);if(r.mask_rle){try{decodeWorkingMask(r.mask_rle);}catch(err){return toast(err.message);}}M.setTool('brush');selectView('vision');redrawOverlay();refreshMaskLink();toast('Refine the boundary, then Attach mask to region.');}
 function loadWorkingMask(){
  const r=selectedMaskRegion();if(!r?.mask_rle)return toast('The selected region has no attached mask.');
  if(maskHasPaint()&&!confirm('Replace the current working mask with the selected region mask?'))return;
@@ -549,7 +550,7 @@ async function cameraCapture(){
  }catch(e){URL.revokeObjectURL(url);toast('Capture failed: '+e.message);}
 }
 function init(){
- overlay=$('annotationOverlay');overlayCtx=overlay.getContext('2d');M.showLastTool=()=>{if(view==='capture')selectView('quality',false);};M.syncTool=tool=>{extTool=['brush','erase','wand','detect'].includes(tool)?tool:null;dragBox=null;paint=null;qa('[data-ext-tool]').forEach(t=>{const active=t.dataset.extTool===extTool;t.classList.toggle('active',active);t.setAttribute('aria-pressed',String(active));});};M.showMeasure=()=>selectView('measure');M.refreshMaskLink=refreshMaskLink;
+ overlay=$('annotationOverlay');overlayCtx=overlay.getContext('2d');M.showLastTool=()=>{if(view==='capture')selectView('quality',false);};M.syncTool=tool=>{extTool=['brush','erase','wand','detect'].includes(tool)?tool:null;dragBox=null;paint=null;qa('[data-ext-tool]').forEach(t=>{const active=t.dataset.extTool===extTool;t.classList.toggle('active',active);t.setAttribute('aria-pressed',String(active));});};M.showMeasure=()=>selectView('measure');M.refreshMaskLink=refreshMaskLink;M.editMaskFor=editMaskFor;
  const cv=$('imageCanvas');cv.addEventListener('pointerdown',inputStart,true);cv.addEventListener('pointermove',inputMove,true);
  cv.addEventListener('pointerup',inputEnd,true);cv.addEventListener('pointercancel',event=>{if(!extTool)return;event.stopImmediatePropagation();dragBox=null;paint=null;redrawOverlay();},true);
  qa('[data-ext-tool]').forEach(b=>b.onclick=()=>{selectExtraTool(b.dataset.extTool);if(S.image)selectView('vision');});
