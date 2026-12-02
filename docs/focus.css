@@ -191,3 +191,14 @@ a{color:#1b6d79;text-underline-offset:3px}
  .stage-hint{font-size:10px}
 }
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important}}
+
+/* Source-aware Markdown uses safe text nodes, not HTML supplied by the model. */
+.message.assistant .rendered-response{font-size:12.5px;line-height:1.65;color:#374b57}
+.message.assistant .rendered-response p{margin:0 0 9px}
+.message.assistant .rendered-response h3{margin:14px 0 7px;font-size:13.5px;line-height:1.45;font-weight:800;color:#263b46}
+.message.assistant .rendered-response h3:first-child{margin-top:0}
+.message.assistant .rendered-response ul,
+.message.assistant .rendered-response ol{padding-left:20px;margin:6px 0 12px}
+.message.assistant .rendered-response li{padding:2px 0}
+.message.assistant .rendered-response blockquote{margin:7px 0 12px;padding:8px 11px;border-left:3px solid #86b7b6;background:#f5f9f8;border-radius:0 5px 5px 0;color:#586b75}
+.message.assistant .sources{font-size:11px}
