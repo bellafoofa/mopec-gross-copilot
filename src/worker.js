@@ -130,7 +130,7 @@ function filterUnsupportedGrossClaims(text){
     {category:'tactile_claim',pattern:/\b(?:firm|rubbery|soft to touch|palpable|fluctuant|tender on palpation)\b/i},
     {category:'unverified_contents',pattern:/\b(?:filled with clear fluid|contains (?:serous|purulent|bloody|clear) fluid|cyst contents? (?:is|are)|filled with (?:bloody|purulent|serous) fluid|(?:fluid[- ]filled|liquid[- ]filled) cysts?)\b/i},
     {category:'unjustified_disease_status',pattern:/\b(?:benign or malignant|malignant or benign)\s+(?:process|lesion|disease)|\b(?:benign|malignant) process (?:from|on|in) (?:the|this) image\b/i},
-    {category:'unverified_pathology',pattern:/\b(?:necrosis|infarction|hemorrhage|malignancy)\s+(?:is\s+)?(?:present|visible|seen|confirmed|identified)\b/i}
+    {category:'unverified_pathology',pattern:/\b(?:necrosis|infarction|hemorrhage|malignancy)\b.{0,30}\b(?:are\s+)?(?:present|visible|seen|confirmed|identified)\b|\b(?:visible|seen|confirmed)\s+(?:necrosis|infarction|hemorrhage|malignancy)\b/i}
   ];
   const safeLines=[];
   for(const line of String(text||'').split('\n')){
