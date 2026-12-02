@@ -453,7 +453,7 @@ async function send(question,attach){
   const id='CHAT-'+Date.now();state.lastAssistantLatencyMs=Math.round(performance.now()-startedAt);
   state.chatHistory.push({role:'user',content:question},{role:'assistant',content:answer,model:data.model||null,latency_ms:state.lastAssistantLatencyMs,source_count:data.sources?.length||0,id});
   state.chatHistory=state.chatHistory.slice(-16);
-  addMessage('assistant',answer,data.sources||[],{recordId:id});
+  addMessage('assistant',answer,(data.sources||[]).map(s=>({...s,scope:String(s.scope||'Research source').replace(/draft/gi,'unapproved reference note')})),{recordId:id});
   $('chatModel').textContent=(data.model||'Research AI').replace(/^@cf\//,'');
  }catch(e){waiting.remove();addMessage('assistant','I could not provide a verified response. '+(ctrl.signal.aborted?'The service timed out.':'The AI service is unavailable.')+' Refer to approved local guidance before any clinical action.');toast(String(e.message||e));}
  finally{clearTimeout(timer);state.chatBusy=false;$('sendBtn').disabled=false;$('chatInput').focus();}
@@ -480,6 +480,9 @@ function buildRecord(){
     image_width:state.naturalWidth,image_height:state.naturalHeight,
     source_caption_is_not_model_ground_truth:true},
   image_quality:state.qc||{status:'Not screened'},
+  studio_quality_screen:state.qualityScreen||{status:'Not screened'},
+  image_disposition:state.imageDisposition||'Needs review',
+  preprocessing_history:state.preprocessing||null,
   vision_model:state.analysis?{model:state.analysis.model||'Unknown',status:state.analysis.status,latency_ms:state.analysisLatencyMs||null,
     morphology_unvalidated:state.analysis.morphology||null,
     no_calibrated_confidence_available:true}:null,
