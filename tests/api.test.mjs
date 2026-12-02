@@ -52,5 +52,6 @@ test('SOP question returns draft citation fields',async()=>{
 test('HTML does not contain a visitor key entry or test credential',()=>{
  const html=fs.readFileSync(new URL('../docs/index.html',import.meta.url),'utf8');
  assert.doesNotMatch(html,/GEMINI_API_KEY|OPENROUTER_API_KEY|type="password"/);
- assert.match(html,/Shared AI/);
+ assert.match(html,/Clippy/);
+ assert.match(html,/Capture &amp; Analysis/);
 });
