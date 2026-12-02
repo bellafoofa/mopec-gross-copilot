@@ -33,9 +33,10 @@ export async function requestModel(env,messages,{vision=false,fetcher=fetch}={})
     try{
       // Mistral Small 3.1 is multimodal and supports text+image messages;
       // Workers AI binding has no exposed visitor credentials.
-      const result=await env.AI.run(cfg.model,{
-        messages,stream:false,max_tokens:vision?1550:1250,temperature:vision?.1:.15
-      });
+      const modelArgs={messages,stream:false,max_tokens:vision?1850:1250,temperature:vision?.1:.15};
+      // Qwen v22 vision requests ask for JSON mode; provider output still needs verification.
+      if(vision&&cfg.model===V19_QWEN_MODEL)modelArgs.response_format={type:'json_object'};
+      const result=await env.AI.run(cfg.model,modelArgs);
       const content=normalizeContent(result?.response ?? result?.choices?.[0]?.message?.content ?? result);
       return {cfg,res:{ok:true,status:200,headers:new Headers()},data:{model:cfg.model,choices:[{message:{content}}]}};
     }catch(error){
@@ -162,7 +163,7 @@ async function publicSpecimen(request,fetcher=fetch){
   }catch{return json({error:'Public reference image unavailable; use local upload instead'},502)}
 }
 
-export async function vision(request,env,fetcher=fetch){
+export async function vision(request,env,fetcher=fetch,{allowNarrativeFallback=false}={}){
   if(request.method!=='POST')return json({error:'POST required'},405);
   const origin=request.headers.get('Origin');if(origin && origin!==new URL(request.url).origin)return json({error:'Same origin only'},403);
   if(!modelConfig(env).configured)return json({error:'Selected vision model is not configured',type:'not_configured'},503);
@@ -175,7 +176,14 @@ export async function vision(request,env,fetcher=fetch){
     const {cfg,res,data}=await requestModel(env,messages,{vision:true,fetcher});
     if(!res?.ok)return json(providerError(cfg,res),res?.status===429?429:503);
     let body=normalizeContent(data?.choices?.[0]?.message?.content);if(!body)return json({error:'No visual proposal returned'},503);
-    let parsed;try{parsed=JSON.parse(body)}catch{const m=body.match(/\{[\s\S]*\}/);try{parsed=JSON.parse(m?.[0]||'')}catch{return json({error:'Model returned unstructured output; retry analysis'},503)}}
+    let parsed;const cleaned=body.replace(/<think>[\s\S]*?<\/think>/gi,'').replace(/```(?:json)?/gi,'').replace(/```/g,'').trim();
+     try{parsed=JSON.parse(cleaned)}catch{const m=cleaned.match(/\{[\s\S]*\}/);try{parsed=JSON.parse(m?.[0]||'')}catch{
+       // Non-JSON output must NEVER be converted into fabricated boxes or confidence values.
+       // Only v22 may display a SHORT, clearly unverified narrative that the model actually returned.
+       const summary=cleaned.slice(0,500).trim();
+       if(allowNarrativeFallback&&summary&&!/<think>/i.test(summary))return json({status:'preliminary_narrative_only',model:data.model||cfg.model,task:'gross-image narrative only; structured proposals unavailable',organ_hypothesis:'Not established',morphology:summary,organ_visual_support_pct:null,quality_flags:['AI output did not satisfy the JSON annotation schema'],possible_considerations:[],candidates:[],suggested_next_review:'Use manual annotation and independently verify visible morphology. Retry the model later for structured regions.',confidence:'Not calibrated',source:note,ground_truth:false,structured_output:false});
+       return json({error:'Model output did not satisfy the JSON schema. Use local review or retry.',type:'unstructured_output'},503)
+     }}
     const safeText=(s,n=200)=>String(s||'').slice(0,n);
     const pct=x=>Number.isFinite(Number(x))&&x!==null&&x!==''?Math.min(100,Math.max(0,Math.round(Number(x)))):null;
     const proposals=Array.isArray(parsed.candidates)?parsed.candidates.slice(0,4).map((p,i)=>{
