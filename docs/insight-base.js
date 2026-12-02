@@ -54,9 +54,10 @@ function setPanel(kind){
  resize();
 }
 function openResults(){setPanel('results');renderResults();}
-function analysisCurrent(){return !!state.analysis&&state.analysisKey===state.entry?.id+'|'+state.modelMode+'|'+JSON.stringify(state.useProcessedForAI?state.viewAdjustment:null);}
+function currentAnalysisKey(){return state.entry?.id+'|native-v1|'+JSON.stringify(state.useProcessedForAI?state.viewAdjustment:null);}
+function analysisCurrent(){return !!state.analysis&&state.analysisKey===currentAnalysisKey();}
 function resetCase(){
- state.regionContextId=null;state.grossDoc=null;state.calibrationRecord=null;state.calibrating=false;state.calibrationPoints=[];$('regionContext').hidden=true;
+ state.regionContextId=null;state.grossDoc=null;state.calibrationRecord=null;state.localizationRuns=[];$('localizationAudit').hidden=true;state.calibrating=false;state.calibrationPoints=[];$('regionContext').hidden=true;
  state.isolateBox=false;$('isolateBox').checked=false;$('showBoxLabels').checked=state.layerOptions?.labels!==false;$('compareReference').hidden=true;state.analysisLatencyMs=null;state.analysisTiming=null;$('analysisClock').hidden=true;
  if(state.request)state.request.abort();
  if(state.chatRequest)state.chatRequest.abort();
@@ -303,32 +304,60 @@ function encodeImage(maxDim=700){
  return c.toDataURL('image/jpeg',.73);
 }
 function encodeRegion(box){const [x,y,w,h]=box.map(v=>v/1000);const left=Math.max(0,x-w*.1),top=Math.max(0,y-h*.1),right=Math.min(1,x+w*1.1),bottom=Math.min(1,y+h*1.1);const sw=(right-left)*state.naturalWidth,sh=(bottom-top)*state.naturalHeight;const f=Math.min(1,1000/Math.max(sw,sh));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(sw*f));c.height=Math.max(1,Math.round(sh*f));c.getContext('2d').drawImage(state.image,left*state.naturalWidth,top*state.naturalHeight,sw,sh,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.83);}
+
+function exactDetectorCrop(box){
+ const [x,y,w,h]=box.map(v=>v/1000);const sw=w*state.naturalWidth,sh=h*state.naturalHeight,f=Math.min(1,480/Math.max(sw,sh));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(sw*f));c.height=Math.max(1,Math.round(sh*f));const ctx=c.getContext('2d');if(state.useProcessedForAI){const v=state.viewAdjustment;ctx.filter='brightness('+(100+v.brightness)+'%) contrast('+v.contrast+'%) saturate('+v.saturation+'%)';}ctx.drawImage(state.image,x*state.naturalWidth,y*state.naturalHeight,sw,sh,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.82);
+}
+function boxIoU(a,b){const i=Math.max(0,Math.min(a[0]+a[2],b[0]+b[2])-Math.max(a[0],b[0]))*Math.max(0,Math.min(a[1]+a[3],b[1]+b[3])-Math.max(a[1],b[1]));return i/(a[2]*a[3]+b[2]*b[3]-i||1);}
+function repeatability(old,now){
+ const pairs=[];for(let i=0;i<old.length;i++)for(let j=0;j<now.length;j++)if(old[i].target_id===now[j].target_id){const iou=boxIoU(old[i].box,now[j].box);if(iou>=.5)pairs.push({i,j,iou});}
+ pairs.sort((a,b)=>b.iou-a.iou);const a=new Set(),b=new Set(),matched=[];for(const p of pairs)if(!a.has(p.i)&&!b.has(p.j)){a.add(p.i);b.add(p.j);matched.push(p.iou);}
+ return {previous:old.length,current:now.length,matched:matched.length,mean_matched_iou:matched.length?matched.reduce((s,x)=>s+x,0)/matched.length:null,threshold:.5,not_accuracy:true};
+}
+async function reviewDetectorCrops(result,ctrl,key,image){
+ const valid=(result.candidates||[]).filter(x=>x&&/^D\d{1,2}$/.test(x.id)&&Array.isArray(x.box)&&x.box.length===4&&x.box.every(Number.isFinite)&&x.box[0]>=0&&x.box[1]>=0&&x.box[2]>0&&x.box[3]>0&&x.box[0]+x.box[2]<=1000.01&&x.box[1]+x.box[3]<=1000.01).slice(0,12);
+ const batches=[];for(let i=0;i<valid.length;i+=4)batches.push(valid.slice(i,i+4));
+ const groups=await Promise.all(batches.map(async batch=>{if(ctrl.signal.aborted||state.image!==image||currentAnalysisKey()!==key)return [];try{const response=await fetch('/api/insight/check-crops',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({crops:batch.map(x=>({id:x.id,target_id:x.target_id,image:exactDetectorCrop(x.box)}))}),signal:ctrl.signal});if(!response.ok)throw Error('Crop check unavailable');const v=await response.json();return Array.isArray(v.checks)?v.checks:[];}catch{return batch.map(x=>({id:x.id,check:'unavailable'}));}}));
+ const checks=groups.flat();result.raw_candidates=valid.map(x=>({...x,crop_check:checks.find(z=>z.id===x.id)?.check||'unavailable'}));result.crop_checks=result.raw_candidates.map(x=>({id:x.id,check:x.crop_check}));
+ result.candidates=result.raw_candidates.filter(x=>x.crop_check==='agrees').map(x=>({...x,rationale:'Detection and cropped-image model check agree; confirm visually.'}));
+ for(const x of result.candidates){if(result.candidates.some(y=>x.id!==y.id&&x.target_id!==y.target_id&&boxIoU(x.box,y.box)>=.55)){x.overlap_warning=true;x.rationale+=' Overlaps another category; resolve during review.';}}
+ const withheld=result.raw_candidates.length-result.candidates.length;
+ const incomplete=result.status==='partial'||result.review_budget_excluded>0||result.searches?.some(x=>x.truncated||x.invalid_count>0)||result.crop_checks.some(x=>x.check==='uncertain'||x.check==='unavailable');
+ result.status=incomplete?'partial':result.candidates.length?'preliminary':'no_localized_proposals';
+ result.morphology=result.candidates.length?result.candidates.length+' region proposals passed the automated crop check. '+(withheld?withheld+' were withheld. ':''):'No region met the automated localization and crop-check rules. ';
+ result.morphology+=(incomplete?'Search incomplete; review the whole photograph. ':'')+'This does not establish normal tissue or exclude other findings.';
+}
+
 function analyze({force=false}={}){
  permissionThen(async()=>{
  const startedAt=performance.now();
  if(state.working)return;
- const inputImage=state.image,analysisKey=state.entry.id+'|'+state.modelMode+'|'+JSON.stringify(state.useProcessedForAI?state.viewAdjustment:null);
+ const inputImage=state.image,analysisKey=currentAnalysisKey();
  if(!force&&state.analysis&&state.analysisKey===analysisKey){openResults();toast('Showing the existing result for this image.');return;}
  state.working=true;$('aiBtn').disabled=true;$('aiBtn').textContent='Analyzing…';$('cancelAiBtn').hidden=false;
  setStatus('Research AI is analyzing the image…');
  const ctrl=new AbortController();state.request=ctrl;
  const timeout=setTimeout(()=>ctrl.abort('timeout'),55000);const clock=$('analysisClock');clock.hidden=false;clock.textContent='Preparing image';let phase='Waiting for model';const tick=setInterval(()=>{if(state.request===ctrl)clock.textContent=phase+' · '+((performance.now()-startedAt)/1000).toFixed(1)+' s';},250);
  try{
-  const image=encodeImage(state.modelMode==='detailed'?1100:800);
+  const image=encodeImage(1280);
   if(!image)throw Error('Could not prepare image');const encodedAt=performance.now();
-  let res=await fetch(state.modelMode==='scout'?'/api/insight/vision':state.modelMode==='quick'?'/api/focus/vision-fast':'/api/focus/vision',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({image,source:'Gross specimen photograph; identify visible features independently'}),
+  let res=await fetch('/api/insight/detect',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({image}),
     signal:ctrl.signal});
   if(res.status===404)throw Error('Selected research model route unavailable. Choose another model or continue manually.');
-  const receivedAt=performance.now();phase='Checking output';const result=await res.json().catch(()=>({}));
+  const receivedAt=performance.now();phase='Checking region crops';const result=await res.json().catch(()=>({}));
   if(!res.ok)throw Error(result.error||'Model unavailable; use manual outline');
   if(state.image!==inputImage||ctrl.signal.aborted||state.request!==ctrl)return;
-  const currentKey=state.entry.id+'|'+state.modelMode+'|'+JSON.stringify(state.useProcessedForAI?state.viewAdjustment:null);if(currentKey!==analysisKey){setStatus('Analysis input changed. Run analysis again.');return;}
+  await reviewDetectorCrops(result,ctrl,analysisKey,inputImage);
+  if(state.image!==inputImage||ctrl.signal.aborted||state.request!==ctrl)return;
+  const currentKey=currentAnalysisKey();if(currentKey!==analysisKey){setStatus('Analysis input changed. Run analysis again.');return;}
+  const previous=(state.localizationRuns||[]).filter(r=>r.input_key===analysisKey).at(-1);result.repeatability=previous?{...repeatability(previous.displayed,result.candidates),incomplete_run:previous.status==='partial'||result.status==='partial'}:null;
+  state.localizationRuns=[...(state.localizationRuns||[]),{at:new Date().toISOString(),input_key:analysisKey,model:result.model,searches:result.searches,checks:result.crop_checks,proposals:result.raw_candidates,displayed:result.candidates,repeatability:result.repeatability,status:result.status,elapsed_ms:Math.round(performance.now()-startedAt)}].slice(-6);
   state.analysis=result;state.analysisKey=analysisKey;state.analysisLatencyMs=Math.round(performance.now()-startedAt);state.analysisTiming={encode_ms:Math.round(encodedAt-startedAt),request_ms:Math.round(receivedAt-encodedAt),parse_ms:Math.round(performance.now()-receivedAt)};
   state.regions=[...state.regions.filter(r=>r.source==='Manual'||r.source==='AI').map(r=>r.source==='AI'&&r.status!=='Superseded'?{...r,status:'Superseded',prior_status:r.status}:r),...(result.candidates||[]).filter(x=>Array.isArray(x.box)&&x.box.length===4&&x.box.every(Number.isFinite))
   .map((x,i)=>({id:'AI-'+Date.now()+'-'+i,label:String(x.label||'Candidate region'),rationale:String(x.rationale||''),
-    box:x.box.map(Number),original_box:x.box.map(Number),status:'Pending',source:'AI',model:result.model||'Unknown',analysis_input:analysisKey}))];
-  setStatus('AI returned '+state.regions.filter(r=>r.status==='Pending'&&r.source==='AI').length+' proposed regions in '+(state.analysisLatencyMs/1000).toFixed(1)+'s · unvalidated');
+    box:x.box.map(Number),original_box:x.box.map(Number),status:'Pending',source:'AI',model:result.model||'Unknown',analysis_input:analysisKey,target_id:x.target_id,crop_check:x.crop_check,overlap_warning:!!x.overlap_warning}))];
+  setStatus(result.candidates.length+' localized proposals · '+(state.analysisLatencyMs/1000).toFixed(1)+' s'+(result.status==='partial'?' · incomplete search':' · needs review'));
   state.selected=state.regions.find(r=>r.status==='Pending'&&r.source==='AI')?.id||null;state.isolateBox=false;$('isolateBox').checked=false;renderResults();openResults();draw();requestAnimationFrame(()=>{if(state.activePanel==='results')$('resultsView').scrollTop=0;});
  }catch(e){if(state.request!==ctrl)return;if(ctrl.signal.aborted){setStatus('AI analysis cancelled or timed out · image and annotations remain available');toast('AI unavailable. Continue with local QC or manual outline.');}
   else{setStatus('AI unavailable · manual tools remain available');toast(e.message);}}
@@ -387,18 +416,19 @@ function renderResults(){
   q.innerHTML='<h3>Image quality</h3><p>'+ (flags.length?flags.length+' acquisition prompt(s) · inspect before use':'No automated flags · confirm visually')+'</p><p class="evidence-note">'+(state.qcDecision?'Reviewer: '+escapeHtml(state.qcDecision.status):'Reviewer: not recorded')+'</p><button class="text-button" id="qcConfirm" type="button">View quality details</button>'; $('qcConfirm').onclick=()=>$('qcBtn').click();
  }
  const x=$('modelSummary');
- x.hidden=!state.analysis;
+ x.hidden=!state.analysis;$('localizationAudit').hidden=!state.analysis?.searches;
  if(state.analysis){
   const a=state.analysis;
   const readable=escapeHtml(a.morphology||'No specific visual description returned.');
-  const activeKey=state.entry?.id+'|'+state.modelMode+'|'+JSON.stringify(state.useProcessedForAI?state.viewAdjustment:null);
+  if(a.searches){const r=a.repeatability;$('localizationDetails').innerHTML='<p>Search targets: '+a.searches.map(s=>escapeHtml(s.label)+': '+escapeHtml(s.status==='failed'?'unavailable':String(s.raw_count)+' raw candidates')).join(' · ')+'</p><p>'+a.raw_candidates.length+' crop checks · '+a.candidates.length+' shown · '+(a.raw_candidates.length-a.candidates.length)+' withheld · '+(a.review_budget_excluded||0)+' outside review budget</p><p>Automated agreement is not independent validation. Search targets are limited, not exhaustive.</p>'+(r?'<p>Repeat run: '+r.matched+' matched of '+r.previous+' previous / '+r.current+' current proposals (IoU ≥ 0.50). '+(r.mean_matched_iou===null?'No matched pair.':'Mean matched IoU: '+r.mean_matched_iou.toFixed(2))+'. '+(r.incomplete_run?'At least one run was incomplete. ':'')+'Repeatability is not accuracy.</p>':'');}
+  const activeKey=currentAnalysisKey();
   const stale=state.analysisKey!==activeKey;
   x.innerHTML='<h3>AI overview</h3><p class="evidence-note">Visual proposal · Not independently validated</p>'+(stale?'<p class="warning">Analysis input changed. Reanalyze before comparing.</p>':'')+'<p>'+readable+'</p><details><summary>Model, timing & limitations</summary><p>Model: '+escapeHtml(a.model||'Unknown')+'</p><p>Elapsed: '+(state.analysisLatencyMs? (state.analysisLatencyMs/1000).toFixed(1)+' s':'Not recorded')+'</p><p>Request: '+(state.analysisTiming?state.analysisTiming.request_ms+' ms':'Not measured')+'</p><p>Organ hypothesis: '+escapeHtml(a.organ_hypothesis||'Not established')+'</p><p>Confidence: not available. No held-out expert evaluation or probability calibration has been completed. Gross images alone do not establish diagnosis.</p></details>';
 
  }
  $('compareReference').hidden=!analysisCurrent();$('rerunAnalysis').hidden=!state.analysis;
  const list=$('regionsList'),items=currentFindings();const active=items.filter(r=>r.status!=='Rejected'&&(r.source!=='AI'||analysisCurrent()));if(!active.some(r=>r.id===state.selected))state.selected=active[0]?.id||null;const at=active.findIndex(r=>r.id===state.selected);$('findingPosition').textContent=at>=0?(at+1)+' / '+active.length+' findings':'0 findings';$('previousFinding').disabled=at<=0;$('nextFinding').disabled=at<0||at>=active.length-1;
- if(!items.length){list.innerHTML='<p class="muted">'+(state.analysis?'No structured regions proposed. Use Outline to mark a visible structure.':'No regions yet. Draw an outline or request preliminary AI suggestions.')+'</p>';return;}
+ if(!items.length){list.innerHTML='<p class="muted">'+(state.analysis?'No localized proposals passed screening. This is not a negative diagnosis. Inspect manually or test another run.':'No regions yet. Draw an outline or request preliminary AI suggestions.')+'</p>';return;}
  list.innerHTML='';
  for(const item of items){
   const el=document.createElement('article');el.className='region'+(item.status==='Accepted'?' reviewed':'')+(state.selected===item.id?' selected':'');
@@ -509,7 +539,7 @@ async function send(question,attach){
  const ctrl=new AbortController(),caseImage=state.image;state.chatRequest=ctrl;$('cancelChat').hidden=false;const timer=setTimeout(()=>ctrl.abort('timeout'),58000);
  try{
   const target=attach?activeContext():null;
-  const payload={question,region_context:target?{box:target.box,label:target.label,status:target.status}:null,source:state.entry?.kind==='catalog'?'Source label (catalog, not model verification): '+String(state.entry.organ||'Unknown')+'; '+String(state.entry.name||''):'User-provided research photograph; no verified source identification',
+  const payload={question,region_context:target?{box:target.box,label:target.label,status:target.status}:null,source:state.entry?.kind==='catalog'?'Catalog organ hint (not verified by model): '+String(state.entry.organ||'Unknown')+(/\b(published diagnosis|source diagnosis|source label|source caption|catalog diagnosis|catalog label|published identification)\b/i.test(question)?'; published identification: '+String(state.entry.name||''):''):'User-provided research photograph; no verified source identification',
     image:attach?(target?encodeRegion(target.box):encodeImage(760)):'',conversation:state.chatHistory.slice(-4).map(x=>({role:x.role,content:x.content})),
     preliminary_analysis:attach&&!target&&analysisCurrent()?{organ:state.analysis.organ_hypothesis,morphology:state.analysis.morphology}:null};
   let response=await fetch(state.modelMode==='scout'?'/api/insight/ask':state.modelMode==='quick'?'/api/focus/ask-fast':'/api/focus/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:ctrl.signal});
@@ -538,7 +568,7 @@ function normalizedPoints(points){return points.map(p=>[+((p.x/state.naturalWidt
 function buildRecord(){
  const entry=state.entry||{};
  const decisions=[...state.regions.map(r=>({origin:r.source==='Manual'?'Human detection box':'AI proposal',id:r.id,label:r.label,box_xywh_normalized_1000:r.box,status:r.status,rationale:r.rationale,
-    model:r.model,prior_status:r.prior_status||null,analysis_input:r.analysis_input||null,reference_standard:false,original_ai_box_xywh_normalized_1000:r.source==='AI'?(r.original_box||r.box):null,calibrated_confidence:null})),...state.manual.map(r=>({origin:'Manual contour',id:r.id,label:r.label,
+    model:r.model,prior_status:r.prior_status||null,analysis_input:r.analysis_input||null,detector_target:r.target_id||null,crop_check:r.crop_check||null,overlap_warning:!!r.overlap_warning,reference_standard:false,original_ai_box_xywh_normalized_1000:r.source==='AI'?(r.original_box||r.box):null,calibrated_confidence:null})),...state.manual.map(r=>({origin:'Manual contour',id:r.id,label:r.label,
     polygon_normalized_1000:normalizedPoints(r.points),status:r.status}))];
  return {
   schema:'ltu-mopec-gross-copilot/insight-1.0',reference_training_status:'NO_EXPERT_TRAINING_CORPUS_CONNECTED',exported_at:new Date().toISOString(),research_only:true,model_preference:state.modelMode,image_adjustments:{...state.viewAdjustment,analyzed_adjusted_image:state.useProcessedForAI},qc_disposition:state.qcDecision,classification:state.humanClassification,
@@ -548,7 +578,7 @@ function buildRecord(){
     license:entry.license||'Unverified',permission_attested:state.entry?.kind==='catalog'||state.localConsent,
     image_width:state.naturalWidth,image_height:state.naturalHeight,
     source_caption_is_not_model_ground_truth:true},
-  gross_documentation_draft:state.grossDoc?{...state.grossDoc,reviewed_annotations_changed:JSON.stringify(state.grossDoc.accepted_annotations)!==JSON.stringify(reviewedObservations()),measurements_changed:JSON.stringify(state.grossDoc.measurement_snapshot)!==JSON.stringify(state.measurements.map(labelMeasure))}:null,image_quality:state.qc||{status:'Not screened'},quality_screen_detail:state.insightQc||null,
+  localization_runs:state.localizationRuns||[],gross_documentation_draft:state.grossDoc?{...state.grossDoc,reviewed_annotations_changed:JSON.stringify(state.grossDoc.accepted_annotations)!==JSON.stringify(reviewedObservations()),measurements_changed:JSON.stringify(state.grossDoc.measurement_snapshot)!==JSON.stringify(state.measurements.map(labelMeasure))}:null,image_quality:state.qc||{status:'Not screened'},quality_screen_detail:state.insightQc||null,
   vision_model:state.analysis?{model:state.analysis.model||'Unknown',status:state.analysis.status,latency_ms:state.analysisLatencyMs||null,timing_ms:state.analysisTiming||null,input_current:analysisCurrent(),
     morphology_unvalidated:state.analysis.morphology||null,
     no_calibrated_confidence_available:true}:null,
@@ -635,17 +665,15 @@ function finishCalibration(a,z){
 }
 function modelDialog(){
  openDialog('AI model selection',
-  '<p>Choose an available multimodal model for the next image analysis or Insight question. These models are exploratory and have <strong>not</strong> been ranked by independent PA/pathologist accuracy testing.</p>'+
-  '<label class="checkline"><input type="radio" name="modelChoice" value="scout" '+(state.modelMode==='scout'?'checked':'')+'><span><strong>Llama 4 Scout</strong> · default vision-enabled research model; one public image analysis returned structured regions in about 12 seconds.</span></label>'+
-  '<label class="checkline"><input type="radio" name="modelChoice" value="quick" '+(state.modelMode==='quick'?'checked':'')+'><span><strong>Mistral Small 3.1</strong> · alternate free-tier route, approximately 9 seconds on one image; may overinterpret morphology.</span></label>'+
+  '<p>Choose a model for Insight questions only. Image localization uses a separate dedicated detector and crop check. These models are exploratory and have <strong>not</strong> been ranked by independent PA/pathologist accuracy testing.</p>'+
+  '<label class="checkline"><input type="radio" name="modelChoice" value="scout" '+(state.modelMode==='scout'?'checked':'')+'><span><strong>Llama 4 Scout</strong> · default vision-enabled research assistant.</span></label>'+
+  '<label class="checkline"><input type="radio" name="modelChoice" value="quick" '+(state.modelMode==='quick'?'checked':'')+'><span><strong>Mistral Small 3.1</strong> · alternate research assistant; may overinterpret morphology.</span></label>'+
   '<label class="checkline"><input type="radio" name="modelChoice" value="detailed" '+(state.modelMode==='detailed'?'checked':'')+'><span><strong>Qwen 3.8 27B</strong> · alternate model; may be slow or time out.</span></label>'+
   '<div class="warning">No model in this list has calibrated pathology confidence or clinically verified classification, segmentation, staging or diagnostic performance.</div>'+
   '<div class="action-row"><button class="button strong" id="applyModel">Use selected model</button></div>',()=>{
    $('applyModel').onclick=()=>{
     const choice=document.querySelector('input[name="modelChoice"]:checked')?.value||'scout';
-    if(choice!==state.modelMode&&state.regions.some(r=>['Accepted','Edited'].includes(r.status))&&
-       !confirm('There are accepted annotations from a previous model. Export them before changing model. Continue?'))return;
-    if(state.modelMode!==choice){state.modelMode=choice;state.analysisKey=null;renderResults();draw();}closeDialog();
+    if(state.modelMode!==choice){state.modelMode=choice;}closeDialog();
     setStatus('Model selected: '+(choice==='scout'?'Llama 4 Scout':choice==='quick'?'Mistral Small 3.1':'Qwen 3.8')+' · clinical confidence unvalidated');
     toast('Research model preference updated.');
    };
@@ -820,7 +848,7 @@ function wire(){
  $('cancelAiBtn').onclick=()=>state.request?.abort('cancel');
  $('undoBtn').onclick=undo;$('redoBtn').onclick=redo;$('fitBtn').onclick=fit;$('calibrateBtn').onclick=calibrationDialog;
  $('toolsTab').onclick=()=>setPanel('tools');$('expandPanel').onclick=()=>{$('sidePanel').classList.toggle('expanded');resize();};$('isolateBox').onchange=()=>{state.isolateBox=$('isolateBox').checked;draw();};$('showBoxLabels').onchange=()=>{state.layerOptions=state.layerOptions||{regions:true,contours:true,measurements:true,mask:true,opacity:28};state.layerOptions.labels=$('showBoxLabels').checked;draw();};$('compareReference').onclick=compareReferenceDialog;
- $('drawPicker').onchange=()=>{const t=$('drawPicker').value;if(!t)return;if(!state.image){$('drawPicker').value='';toast('Open an image first.');return;}const btn=document.querySelector(t==='polygon'?'[data-tool=polygon]':'[data-ext-tool='+t+']');if(state.tool!==t)btn?.click();$('drawPicker').value=t;};$('rerunAnalysis').onclick=()=>{if(state.working)return;if(confirm('Start a new AI analysis? Existing predictions and review decisions will be retained in the research record as superseded.'))analyze({force:true});};
+ $('drawPicker').onchange=()=>{const t=$('drawPicker').value;if(!t)return;if(!state.image){$('drawPicker').value='';toast('Open an image first.');return;}const btn=document.querySelector(t==='polygon'?'[data-tool=polygon]':'[data-ext-tool='+t+']');if(state.tool!==t)btn?.click();$('drawPicker').value=t;};$('rerunAnalysis').onclick=()=>{if(state.working)return;if(confirm('Run an independent repeatability check? Previous proposals and decisions remain in the exported research record; new proposals require review.'))analyze({force:true});};
  $('findingsTab').onclick=()=>setPanel('results');$('assistantTab').onclick=()=>setPanel('chat');$('cancelChat').onclick=()=>state.chatRequest?.abort('cancel');
  $('layersBtn').onclick=()=>{state.layerOptions=state.layerOptions||{regions:true,contours:true,measurements:true,mask:true,opacity:28};const opts=state.layerOptions;openDialog('Image layers','<p>Show only the overlays you need. The original photograph is unchanged.</p>'+[['regions','Candidate boxes'],['labels','Box labels'],['contours','Manual outlines'],['measurements','Measurements'],['mask','Painted mask']].map(([k,n])=>'<label class="checkline"><input type="checkbox" data-layer="'+k+'" '+(opts[k]!==false?'checked':'')+'>'+n+'</label>').join('')+'<div class="field"><label for="maskOpacity">Mask opacity</label><input id="maskOpacity" type="range" min="0" max="80" value="'+opts.opacity+'"></div>',()=>{for(const el of document.querySelectorAll('[data-layer]'))el.onchange=()=>{opts[el.dataset.layer]=el.checked;if(el.dataset.layer==='labels')$('showBoxLabels').checked=el.checked;draw();window.MopecInsightBridge?.refreshOverlay?.();};$('maskOpacity').oninput=()=>{opts.opacity=Number($('maskOpacity').value);window.MopecInsightBridge?.refreshOverlay?.();};});};
  $('zoomIn').onclick=()=>zoomBy(1.2);$('zoomOut').onclick=()=>zoomBy(1/1.2);
