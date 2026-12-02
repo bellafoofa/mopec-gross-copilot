@@ -29,8 +29,8 @@
 <nav class="nav" aria-label="Primary">
   <h3>WORKSPACE</h3>
   <button type="button" data-nav="cases"><svg><use href="#i-cases"></use></svg>Cases</button>
-  <button type="button" data-nav="capture"><svg><use href="#i-camera"></use></svg>Capture</button>
-  <button type="button" data-nav="analysis" class="active"><svg><use href="#i-analysis"></use></svg>AI Analysis</button>
+  <button type="button" data-nav="capture" class="active"><svg><use href="#i-camera"></use></svg>Capture</button>
+  <button type="button" data-nav="analysis"><svg><use href="#i-analysis"></use></svg>AI Analysis</button>
   <button type="button" data-nav="review"><svg><use href="#i-evidence"></use></svg>Review &amp; Evidence</button>
   <h3>REFERENCE</h3>
   <button type="button" data-nav="guidance"><svg><use href="#i-book"></use></svg>Grossing Guidance</button>
@@ -49,7 +49,7 @@
     <span class="step" id="step3"><span class="num">3</span>AI analysis</span><span class="step arrow">›</span>
     <span class="step" id="step4"><span class="num">4</span>PA review</span>
   </div>
-  <section id="page-analysis" class="page active" aria-label="AI Analysis">
+  <section id="page-analysis" class="page" aria-label="AI Analysis">
     <div class="analysis-area">
       <div class="toolrow" role="toolbar" aria-label="Image annotation tools">
         <button class="btn active" type="button" data-tool="move">Move</button>
@@ -77,7 +77,7 @@
     <div class="page-title"><div><div class="eyebrow">WORK QUEUE</div><h2>Cases</h2><p>Switch between public image samples and your temporary synthetic case.</p></div><button id="newCase" type="button" class="btn">New synthetic case</button></div>
     <div class="panel flat"><div class="panel-head"><h2>Case queue</h2><span id="queueCount" class="case-pill"></span></div><div id="caseQueue"></div></div>
   </section>
-  <section id="page-capture" class="page">
+  <section id="page-capture" class="page active">
     <div class="page-title"><div><div class="eyebrow">SPECIMEN INTAKE</div><h2>Capture &amp; identification</h2><p>Demo workflow for accession lookup, camera imaging, and hands-free notes.</p></div><button id="captureToAnalyze" type="button" class="btn primary">Go to analysis</button></div>
     <div class="two-col">
       <section class="panel">
