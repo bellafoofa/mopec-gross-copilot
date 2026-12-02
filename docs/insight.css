@@ -228,3 +228,24 @@ button:disabled{opacity:.52}
   .inspector:not([hidden]){position:fixed;grid-column:auto;grid-row:auto;height:58dvh;max-height:630px}
   .underbar{grid-row:2}
 }
+
+/* 2026 clinical-workstation readability pass */
+.finding-group{margin:8px 0 12px;border-bottom:1px solid #e0e7eb;padding-bottom:8px}
+.finding-group:last-of-type{border-bottom:0}
+.finding-group p{margin:6px 0;font-size:12.5px;line-height:1.56;color:#3e5260}
+.finding-label{font-size:10px;font-weight:750;letter-spacing:.04em;color:#637f90;margin-bottom:5px}
+.result-qualifier{font-size:11px;line-height:1.5;color:#6c7f8c}
+.region-title{font-size:13px}
+.region p{font-size:12.5px;line-height:1.55}
+.panel-body .muted{font-size:12px}
+.chat-intro p{font-size:12px}
+.inspector .tool-intro{font-size:12.5px}
+.inspector .quality-details{font-size:12.3px}
+.camera-modal video{width:min(100%,520px);max-height:350px;object-fit:cover;display:block;margin:12px auto;background:#192c38}
+.demo-qr{display:flex;justify-content:center;align-items:center;background:#fff;border:1px solid #dce3e8;padding:10px;width:190px;height:190px;margin:auto}
+.demo-qr svg{width:165px;height:165px;image-rendering:pixelated;shape-rendering:crispEdges}
+@media(min-width:1300px) and (max-width:1600px){
+ .left-nav{width:182px;flex-basis:182px}
+ .inspector{width:268px;flex-basis:268px}
+ .side-panel{width:305px;flex-basis:305px}
+}
