@@ -19,10 +19,10 @@ test('v22 is a real workstation built on original clinical research modules',()=
  assert.match(html,/workstation-v14\.js/);
  assert.match(html,/practice-v22\.css/);
  assert.match(html,/practice-v22\.js/);
- assert.match(html,/classic-v21-v22\.js/);
+ assert.match(html,/classic-v22-entry\.js/);
  assert.match(html,/<section id="page-capture" class="page active"/);
  assert.match(html,/<section id="page-analysis" class="page"/);
- const classic=read('docs/classic-v21-v22.js');
+ const classic=read('docs/classic-v22-entry.js');
  assert.match(classic,/practice/);
  assert.match(classic,/location\.pathname/);
  assert.doesNotMatch(html,/src="\/classic-v21\.js/);
