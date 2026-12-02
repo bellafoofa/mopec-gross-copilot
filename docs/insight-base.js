@@ -310,7 +310,7 @@ function analyze({force=false}={}){
   if(state.image!==inputImage||ctrl.signal.aborted||state.request!==ctrl)return;
   const currentKey=state.entry.id+'|'+state.modelMode+'|'+JSON.stringify(state.useProcessedForAI?state.viewAdjustment:null);if(currentKey!==analysisKey){setStatus('Analysis input changed. Run analysis again.');return;}
   state.analysis=result;state.analysisKey=analysisKey;state.analysisLatencyMs=Math.round(performance.now()-startedAt);state.analysisTiming={encode_ms:Math.round(encodedAt-startedAt),request_ms:Math.round(receivedAt-encodedAt),parse_ms:Math.round(performance.now()-receivedAt)};
-  state.regions=[...state.regions.filter(r=>r.source==='Manual'||r.source==='AI').map(r=>r.source==='AI'?{...r,status:'Superseded',prior_status:r.status}:r),...(result.candidates||[]).filter(x=>Array.isArray(x.box)&&x.box.length===4&&x.box.every(Number.isFinite))
+  state.regions=[...state.regions.filter(r=>r.source==='Manual'||r.source==='AI').map(r=>r.source==='AI'&&r.status!=='Superseded'?{...r,status:'Superseded',prior_status:r.status}:r),...(result.candidates||[]).filter(x=>Array.isArray(x.box)&&x.box.length===4&&x.box.every(Number.isFinite))
   .map((x,i)=>({id:'AI-'+Date.now()+'-'+i,label:String(x.label||'Candidate region'),rationale:String(x.rationale||''),
     box:x.box.map(Number),original_box:x.box.map(Number),status:'Pending',source:'AI',model:result.model||'Unknown',analysis_input:analysisKey}))];
   setStatus('AI returned '+state.regions.filter(r=>r.status==='Pending'&&r.source==='AI').length+' proposed regions in '+(state.analysisLatencyMs/1000).toFixed(1)+'s · unvalidated');
@@ -442,7 +442,7 @@ function addMessage(role,text,sources=[],metadata=null){
    const refs=document.createElement('div');refs.className='sources';const caption=document.createElement('div');caption.className='evidence-note';caption.textContent='Retrieved references · not proof of the visual finding';refs.append(caption);
    for(const s of sources){
     const a=document.createElement('a');a.href=safeUrl(s.source_url||'#');a.target='_blank';a.rel='noopener noreferrer';
-    a.textContent=s.title+' · '+(s.scope||'Research reference (approval unverified)');
+    a.textContent=(s.reference_number?'['+s.reference_number+'] ':'')+s.title+' · '+(s.scope||'Research reference (approval unverified)');
     refs.append(a);
    }
    node.append(refs);
@@ -497,7 +497,7 @@ async function send(question,attach){
   if(!response.ok)throw Error(data.error||'Assistant request failed. Please try again.');
   const answer=String(data.answer||'No answer was returned.').slice(0,5000).replace(/\[DRAFT\s+(\d+)\]/gi,'[Research reference $1 — not institution-approved]').replace(/\bstudent draft\b/gi,'student reference (not institution-approved)');
   const id='CHAT-'+Date.now();state.lastAssistantLatencyMs=Math.round(performance.now()-startedAt);
-  state.chatHistory.push({role:'user',content:question},{role:'assistant',content:answer,model:data.model||null,latency_ms:state.lastAssistantLatencyMs,source_count:data.sources?.length||0,id});
+  state.chatHistory.push({role:'user',content:question},{role:'assistant',content:answer,model:data.model||null,latency_ms:state.lastAssistantLatencyMs,source_count:data.sources?.length||0,sources:data.sources||[],evidence_status:data.type||'Unvalidated',id});
   state.chatHistory=state.chatHistory.slice(-16);
   addMessage('assistant',answer,(data.sources||[]).map(src=>({...src,scope:String(src.scope||'').replace(/draft/gi,'unapproved reference')})),{recordId:id,model:data.model||null,question,latency:state.lastAssistantLatencyMs});
   $('chatModel').textContent=(data.model||'Research AI').replace(/^@cf\//,'');
@@ -515,7 +515,7 @@ function normalizedPoints(points){return points.map(p=>[+((p.x/state.naturalWidt
 function buildRecord(){
  const entry=state.entry||{};
  const decisions=[...state.regions.map(r=>({origin:r.source==='Manual'?'Human detection box':'AI proposal',id:r.id,label:r.label,box_xywh_normalized_1000:r.box,status:r.status,rationale:r.rationale,
-    model:r.model,original_ai_box_xywh_normalized_1000:r.source==='AI'?(r.original_box||r.box):null,calibrated_confidence:null})),...state.manual.map(r=>({origin:'Manual contour',id:r.id,label:r.label,
+    model:r.model,prior_status:r.prior_status||null,analysis_input:r.analysis_input||null,original_ai_box_xywh_normalized_1000:r.source==='AI'?(r.original_box||r.box):null,calibrated_confidence:null})),...state.manual.map(r=>({origin:'Manual contour',id:r.id,label:r.label,
     polygon_normalized_1000:normalizedPoints(r.points),status:r.status}))];
  return {
   schema:'ltu-mopec-gross-copilot/insight-1.0',exported_at:new Date().toISOString(),research_only:true,model_preference:state.modelMode,image_adjustments:{...state.viewAdjustment,analyzed_adjusted_image:state.useProcessedForAI},qc_disposition:state.qcDecision,classification:state.humanClassification,
@@ -551,7 +551,7 @@ function buildRecord(){
 function reviewDialog(){
  if(!state.image){toast('Open a specimen first.');return;}
  const total=[...state.regions,...state.manual].filter(r=>r.status!=='Superseded').length;
- const pending=[...state.regions,...state.manual].filter(r=>r.status==='Pending').length;
+ const pending=[...state.regions,...state.manual].filter(r=>r.status==='Pending'||r.status==='Edited').length;
  openDialog('Review & export',
  '<p>Review the proposed regions and quality checks before using the exported annotations as candidate training labels. Student review is not independent pathologist validation.</p>'+
  '<div class="metrics"><div><strong>'+total+'</strong><span>Image regions</span></div><div><strong>'+pending+'</strong><span>Unreviewed regions</span></div></div>'+
