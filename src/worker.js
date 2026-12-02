@@ -99,8 +99,8 @@ const SYSTEM = `You are Mopec Insight, an expert-facing gross specimen review as
 function json(data, status=200){return Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});}
 function words(s){return (s.toLowerCase().match(/[a-z]{4,}/g)||[]).filter(w=>!BLOCKED.includes(w));}
 export function retrieveGuides(q){
- const query=String(q||'').toLowerCase(),qs=[...new Set(words(query))];if(!qs.length)return [];
- return GUIDES.map(g=>{const matches=(g.keywords||[]).filter(k=>query.includes(k));const t=(g.title+' '+g.tag+' '+g.content+' '+g.checklist.join(' ')).toLowerCase();const n=qs.filter(x=>t.includes(x)).length;return {g,score:matches.reduce((v,k)=>v+5+k.split(' ').length,0)+(g.evidence_type==='source_summary'?0:n),eligible:g.evidence_type==='source_summary'?matches.length>0:n>0&&(qs.length<2||n/qs.length>=.4)};}).filter(x=>x.eligible).sort((a,b)=>b.score-a.score).slice(0,3).map(x=>x.g);
+ const query=String(q||'').toLowerCase(),qs=[...new Set(words(query))];if(!qs.length)return [];const renal=/\b(kidneys?|renal|nephrectom\w*|oncocytoma|chromophobe|urothelial|rcc|renal sinus|sinus fat)\b/i.test(query);
+ return GUIDES.map(g=>{const renalGuide=g.evidence_type==='source_summary'&&g.id!=='uchicago-gross-photo';const matches=renalGuide&&!renal?[]:(g.keywords||[]).filter(k=>query.includes(k));const t=(g.title+' '+g.tag+' '+g.content+' '+g.checklist.join(' ')).toLowerCase();const n=qs.filter(x=>t.includes(x)).length;return {g,score:matches.reduce((v,k)=>v+5+k.split(' ').length,0)+(g.evidence_type==='source_summary'?0:n),eligible:g.evidence_type==='source_summary'?matches.length>0:n>0&&(qs.length<2||n/qs.length>=.4)};}).filter(x=>x.eligible).sort((a,b)=>b.score-a.score).slice(0,3).map(x=>x.g);
 }
 function normalizeContent(raw){if(typeof raw==='string')return raw.trim();if(Array.isArray(raw))return raw.map(x=>x?.text||'').join('\n').trim();return '';}
 function organMismatch(source,proposed){
@@ -154,7 +154,8 @@ export async function ask(request,env,fetcher=fetch,{focused=false}={}){
   const image=typeof input?.image==='string'?input.image:'';
   if(image&&(!/^data:image\/(jpeg|png|webp);base64,[\w+/=]+$/.test(image)||image.length>1_700_000))return json({error:'Expected a compressed JPEG/PNG/WebP image under 1.7MB'},400);
   const source=String(input?.source||'User-provided public research image').slice(0,180).replace(/[\r\n]/g,' ');
-  const guides=retrieveGuides(question);
+  const contextQuery=/\b(differential|tumor type|diagnosis|gross description|what to check|staging|invasion)\b/i.test(question)&&/\b(kidney|renal|nephrectomy)\b/i.test(source)?question+' kidney':question;
+  const guides=retrieveGuides(contextQuery);
   const citations=guides.map((g,i)=>({id:g.id,reference_number:i+1,title:g.title,source_url:g.source_url,scope:g.evidence_type==='source_summary'?'Expert-authored source · research summary, not local SOP':'LTU student research draft; not clinically approved'}));
   // A model's verbal percentage is not a calibrated probability.
   // Respond deterministically to confidence-calibration questions rather than requesting a made-up number.
