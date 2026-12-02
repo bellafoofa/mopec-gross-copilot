@@ -304,7 +304,7 @@ function analyze({force=false}={}){
   let res=await fetch(state.modelMode==='scout'?'/api/insight/vision':state.modelMode==='quick'?'/api/focus/vision-fast':'/api/focus/vision',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({image,source:'Gross specimen photograph; identify visible features independently'}),
     signal:ctrl.signal});
-  if(res.status===404){res=await fetch(state.modelMode==='quick'?'/api/vision':'/api/v22/vision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image,source:'Gross specimen photograph; identify visible features independently'}),signal:ctrl.signal});}
+  if(res.status===404)throw Error('Selected research model route unavailable. Choose another model or continue manually.');
   const receivedAt=performance.now();phase='Checking output';const result=await res.json().catch(()=>({}));
   if(!res.ok)throw Error(result.error||'Model unavailable; use manual outline');
   if(state.image!==inputImage||ctrl.signal.aborted||state.request!==ctrl)return;
@@ -490,7 +490,7 @@ async function send(question,attach){
     image:attach?encodeImage(560):'',conversation:state.chatHistory.slice(-4).map(x=>({role:x.role,content:x.content})),
     preliminary_analysis:attach&&analysisCurrent()?{organ:state.analysis.organ_hypothesis,morphology:state.analysis.morphology}:null};
   let response=await fetch(state.modelMode==='scout'?'/api/insight/ask':state.modelMode==='quick'?'/api/focus/ask-fast':'/api/focus/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:ctrl.signal});
-  if(response.status===404)response=await fetch(state.modelMode==='quick'?'/api/ask':'/api/v22/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:ctrl.signal});
+  if(response.status===404)throw Error('Selected assistant model route unavailable. Choose another model or continue manually.');
   const data=await response.json().catch(()=>({}));
   waiting.remove();
   if(state.chatRequest!==ctrl||state.image!==caseImage||ctrl.signal.aborted)return;
@@ -515,10 +515,10 @@ function normalizedPoints(points){return points.map(p=>[+((p.x/state.naturalWidt
 function buildRecord(){
  const entry=state.entry||{};
  const decisions=[...state.regions.map(r=>({origin:r.source==='Manual'?'Human detection box':'AI proposal',id:r.id,label:r.label,box_xywh_normalized_1000:r.box,status:r.status,rationale:r.rationale,
-    model:r.model,prior_status:r.prior_status||null,analysis_input:r.analysis_input||null,original_ai_box_xywh_normalized_1000:r.source==='AI'?(r.original_box||r.box):null,calibrated_confidence:null})),...state.manual.map(r=>({origin:'Manual contour',id:r.id,label:r.label,
+    model:r.model,prior_status:r.prior_status||null,analysis_input:r.analysis_input||null,reference_standard:false,original_ai_box_xywh_normalized_1000:r.source==='AI'?(r.original_box||r.box):null,calibrated_confidence:null})),...state.manual.map(r=>({origin:'Manual contour',id:r.id,label:r.label,
     polygon_normalized_1000:normalizedPoints(r.points),status:r.status}))];
  return {
-  schema:'ltu-mopec-gross-copilot/insight-1.0',exported_at:new Date().toISOString(),research_only:true,model_preference:state.modelMode,image_adjustments:{...state.viewAdjustment,analyzed_adjusted_image:state.useProcessedForAI},qc_disposition:state.qcDecision,classification:state.humanClassification,
+  schema:'ltu-mopec-gross-copilot/insight-1.0',reference_training_status:'NO_EXPERT_TRAINING_CORPUS_CONNECTED',exported_at:new Date().toISOString(),research_only:true,model_preference:state.modelMode,image_adjustments:{...state.viewAdjustment,analyzed_adjusted_image:state.useProcessedForAI},qc_disposition:state.qcDecision,classification:state.humanClassification,
   patient_data_allowed:false,diagnosis_provided:false,clinical_validation_status:'NOT_VALIDATED',
   specimen:{research_id:state.researchId,source_image_id:entry.id||null,source_name:entry.name||null,
     organ_hint_from_source:entry.organ||null,source_url:entry.url||null,origin:entry.origin||null,
@@ -557,7 +557,7 @@ function reviewDialog(){
  '<div class="metrics"><div><strong>'+total+'</strong><span>Image regions</span></div><div><strong>'+pending+'</strong><span>Unreviewed regions</span></div></div>'+
  '<div class="field"><label for="reviewStatus">Research review status</label><select id="reviewStatus"><option>Pending</option><option>Needs corrections</option><option>Reviewed (operator-attested)</option></select></div>'+
  '<div class="field"><label for="reviewNotes">Review notes / missing evidence</label><textarea id="reviewNotes" maxlength="1800" placeholder="What is uncertain or needs a second reviewer?"></textarea></div>'+
- '<div class="note">No independent ground truth is bundled with this specimen. Do not report clinical accuracy from the source label or model confidence.</div>'+
+ '<div class="note">This export contains candidate annotations, not expert training labels. Use the Reference lab to document independent reference provenance and actual image-file checks.</div>'+
  '<div class="action-row"><button id="goBackResults" class="button subtle">Review regions</button><button id="downloadReview" class="button strong">Download research JSON</button></div>',()=>{
   $('reviewStatus').value=state.reviewStatus;$('reviewNotes').value=state.reviewNotes;
   $('reviewStatus').onchange=()=>state.reviewStatus=$('reviewStatus').value;
@@ -620,7 +620,7 @@ function helpDialog(){
  ['Start',['Open a teaching image','Choose a specimen, import a permitted image or use Camera.','Analyze → Findings → Review & export.','QR opens permitted demo cases, not hospital records.']],
  ['Image tools',['Drawing, viewing & measuring','Drag to pan; use + / − or Fit.','Draw: outline (tap points and Finish), box (drag), brush/erase (paint), color (tap similar pixels).','Select: drag an existing box or its corner handles. Measure: calibrate from a known ruler segment; otherwise units are pixels.','Adjustments change the preview, not the original; Layers controls visibility.']],
  ['AI & review',['Analyze → inspect → correct','Click Analyze image. Select a finding to locate its box. Accept, edit or reject.','Insight answers questions; attach an image only when needed. Rate responses or report an issue.','AI suggestions are unvalidated; no calibrated diagnostic confidence.']],
- ['Research & export',['Audit and compare','Dataset audit checks supplied manifest metadata, not actual file contents.','Reference annotations compares independent masks with reviewed polygons. Compare reference opens a local image for visual box comparison.','Export records and feedback before leaving; no live model training.']],
+ ['Research & export',['Audit and compare','Reference lab checks actual local image hashes, dimensions, case splits, rights and recorded expert review. Legacy manifest audit checks metadata only.','Reference annotations compares independent masks with reviewed polygons. Compare reference opens a local image for visual box comparison.','Export records and feedback before leaving; no live model training.']],
  ['Troubleshooting',['Keep working if AI is slow','Cancel and continue with manual tools. If a camera fails, import an image.','Enter finishes outlines; F fits; Ctrl/Command+Z undoes, Shift+Z with Ctrl/Command redoes.','Use permitted research images only; no patient data.']]
  ];
  const visual='<svg viewBox="0 0 360 100" role="img" aria-label="Draw a rectangle, select and adjust its corners, then review" class="help-visual"><g fill="#dae2e5" stroke="#abbac1"><rect x="5" y="5" width="106" height="68"/><rect x="127" y="5" width="106" height="68"/><rect x="249" y="5" width="106" height="68"/></g><g stroke="#456c7c" stroke-width="2" fill="none"><path d="M25 24h56v34H25Z" stroke-dasharray="4 3"/><path d="M147 23h66v36h-66Z"/><path d="M269 20h66v40h-66Z"/></g><g fill="#456c7c"><rect x="144" y="20" width="6" height="6"/><rect x="210" y="56" width="6" height="6"/></g><g font-size="11" fill="currentColor" text-anchor="middle"><text x="58" y="91">Draw</text><text x="180" y="91">Adjust</text><text x="302" y="91">Review</text></g></svg>';
