@@ -357,3 +357,16 @@ html[data-theme=dark] a{color:#add2eb}
 @media(max-width:760px){#drawPicker{font-size:16px;min-height:44px}.region-actions button{min-height:44px}.region-title.text-button{font-size:16px}.case-tools select{font-size:16px}}
 
 .reference-lab-link{text-decoration:none;display:flex;align-items:center}.lab-link{display:block;padding:10px 12px;margin:10px 0;color:var(--ink);border:1px solid var(--line);text-decoration:none;background:var(--surface);font-size:14px;font-weight:600}.lab-link:hover{text-decoration:underline}
+
+/* 2.4 — purpose-built workstation iconography and compact readable tools */
+.tool-glyph{display:inline-block;width:20px;height:20px;flex:0 0 20px;vertical-align:middle;stroke:currentColor}
+.nav-icon{display:inline-flex;align-items:center;justify-content:center;width:22px;flex:0 0 22px}.nav-icon .tool-glyph{width:18px;height:18px}
+.tool:has(.tool-glyph),.toolbar-right .button:has(.tool-glyph){display:inline-flex;align-items:center;justify-content:center;min-width:40px;padding:8px;gap:6px}
+.button:has(.tool-glyph),.icon-button:has(.tool-glyph),.send-button:has(.tool-glyph){display:inline-flex;align-items:center;justify-content:center;gap:7px}
+.toolbar .tool:has(.tool-glyph){border-color:transparent;background:transparent}.toolbar .tool.active:has(.tool-glyph){background:#dce7e8;border-color:#a2b6bd;color:#274c5a}
+html[data-theme=dark] .toolbar .tool.active:has(.tool-glyph){background:#415b64;color:#e9f2f3;border-color:#69818a}
+.help-tool-list{display:grid;grid-template-columns:1fr;gap:0}.help-tool{display:grid;grid-template-columns:32px minmax(0,1fr);gap:13px;padding:12px 0;border-bottom:1px solid var(--line)}.help-tool:last-child{border-bottom:0}.help-tool>.tool-glyph{width:26px;height:26px;color:var(--ink);margin-top:3px}.help-tool strong{font-size:15px;font-weight:600}.help-tool p{font-size:14px;line-height:1.5;margin:3px 0 0;color:var(--muted)}
+.help-page h3{font-size:19px;margin-bottom:6px}.help-nav{gap:6px}.help-nav button{border-width:0 0 2px;border-bottom-color:transparent;padding:7px 10px}.help-nav button[aria-pressed=true]{border-bottom-color:#557b8d;background:transparent}
+.feedback-row button{width:38px;height:38px;min-width:38px;justify-content:center;padding:6px}
+.chat-scroll{overflow-anchor:none}.message.assistant{scroll-margin-top:12px}.finding-controls label{white-space:nowrap}.region-title.text-button{font-weight:600}
+@media(max-width:760px){.toolbar .tool:has(.tool-glyph),.toolbar-right .button:has(.tool-glyph){min-width:44px;min-height:44px}.feedback-row button{width:44px;height:44px}.case-tools .action-label{display:none}.case-tools .button:has(.tool-glyph){flex:0 0 44px}.topbar #scanCase .action-label{display:none}.help-tool p{font-size:14px}}
