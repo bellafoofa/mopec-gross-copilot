@@ -47,6 +47,16 @@ test('exports explicitly distinguish source model reviewer and training status',
  assert.match(js,/ratings:state\.chatFeedback/);
  assert.match(js,/clinical_validation_status:'NOT_VALIDATED'/);
 });
+test('only explicitly reviewed manual polygons can become candidate binary PNG masks',()=>{
+ assert.match(js,/function exportManualMask\(\)/);
+ assert.match(js,/state\.manual\.filter\(p=>\['Accepted','Edited'\]/);
+ assert.match(js,/width\*height>16_000_000/);
+ assert.match(js,/q\.fillStyle='#000'/);
+ assert.match(js,/q\.fillStyle='#fff'/);
+ assert.match(js,/manual-review-mask\.png/);
+ assert.match(js,/Operator acceptance is NOT independent ground truth/);
+});
+
 test('accessible controls and responsive layouts',()=>{
  assert.match(html,/aria-expanded/);
  assert.match(html,/aria-live="polite"/);
