@@ -238,14 +238,14 @@ function setTool(tool){
  draw();
 }
 function finishOutline(){
- if(state.drawing.length<3){toast('Outline needs at least three points.');return;}
- const previous=state.replacingId?[...state.regions,...state.manual].find(x=>x.id===state.replacingId):null;
+ if(state.drawing.length<3||polygonArea(state.drawing)<=0){toast('Trace a nonzero area using at least three points.');return;}
+ const previous=state.replacingId?[...state.regions,...state.manual].find(x=>x.id===state.replacingId&&x.status!=='Superseded'&&x.status!=='Rejected'):null;
  const name=prompt('Label this visible region (no diagnosis required):',previous?.label||'Visible region');
  if(name===null)return;
  rememberEdit();
  state.manual.push({id:'M'+Date.now(),label:name.trim().slice(0,70)||'Visible region',points:state.drawing.map(p=>({x:p.x,y:p.y})),status:'Pending',created_at:new Date().toISOString()});
  if(previous){const traced=state.manual.at(-1);traced.derived_from=previous.id;traced.trace_origin=previous.source==='AI'?'Human traced from AI proposal':'Human retrace';previous.prior_status=previous.status;previous.status='Superseded';state.replacingId=null;}
- state.drawing=[];setTool('move');setStatus('Manual outline added · review before training');renderResults();openResults();
+ state.drawing=[];state.replacingId=null;setTool('move');setStatus('Manual outline added · review before training');renderResults();openResults();
 }
 function undo(){if(!edits.length){toast('Nothing to undo.');return;}const entry=edits.pop();redoes.push(snapshot(entry.withMask));restoreEdit(entry);toast('Edit undone.');}
 canvas.addEventListener('pointerdown',e=>{
@@ -527,6 +527,7 @@ async function askClippy(event){
 }
 function localInsight(q,attach){
  const v=q.toLowerCase().trim();
+ if(/^(?:what (?:is|are) (?:the )?(?:recorded counts?|recorded area(?: fractions?)?|saved counts?|saved area(?: fractions?)?)|how many (?:structures|regions|cysts) (?:have (?:i|we) counted|were counted))[?.]*$/.test(v)){const q=currentQuantification();if(!q)return 'No current operator-confirmed counts or area fractions are recorded. Accept annotations, then open Count & area to measure them.';return [...q.counts.map(x=>x.label+': '+x.count+' operator-confirmed visible structures'),...q.areas.map(x=>x.label+': '+x.percent.toFixed(1)+'% of the selected 2D reference outline')].join('\n')+'\nThese describe the reviewed photograph, not the whole specimen.';}
  if(/^(how (do|can) i|what is the|how to) (use |draw |make |create )?(a |the )?(bounding box|box)[?.]*$/.test(v))return 'Choose Draw → Bounding box, then drag across the region. Use Select to move the box or resize its corners. Findings shows its review status.';
  if(/^(what (is|are) (the )?(image quality|qc status)|how (good|clear) is (the )?(image|photo)|is (the )?(image|photo) quality good)[?.]*$/.test(v))return state.qc?((state.insightQc?.flags||state.qc.flags).length?'Local quality screen: '+(state.insightQc?.flags||state.qc.flags).join('; '):'Local quality screen: no automated flags.')+' Confirm focus, scale, framing and lighting visually. These thresholds are not clinically validated.':'Open an image to run local quality screening.';
  if(/^(is (the )?(image|scale) calibrated|what (are|is) (the )?measurement units)[?.]*$/.test(v))return state.mmPerPixel?'Operator calibration is active. Measurements are in millimeters; verify the ruler and perspective.':'No physical scale is calibrated. Measurements remain in pixels.';
@@ -581,7 +582,7 @@ function buildRecord(){
     license:entry.license||'Unverified',permission_attested:state.entry?.kind==='catalog'||state.localConsent,
     image_width:state.naturalWidth,image_height:state.naturalHeight,
     source_caption_is_not_model_ground_truth:true},
-  quantification:state.quantification?{...state.quantification,current:state.quantification.signature===quantificationSignature()}:null,model_comparisons:state.modelComparisons||[],localization_runs:state.localizationRuns||[],gross_documentation_draft:state.grossDoc?{...state.grossDoc,reviewed_annotations_changed:JSON.stringify(state.grossDoc.accepted_annotations)!==JSON.stringify(reviewedObservations()),measurements_changed:JSON.stringify(state.grossDoc.measurement_snapshot)!==JSON.stringify(state.measurements.map(labelMeasure))}:null,image_quality:state.qc||{status:'Not screened'},quality_screen_detail:state.insightQc||null,
+  quantification:state.quantification?{...state.quantification,current:state.quantification.signature===quantificationSignature()}:null,model_comparisons:state.modelComparisons||[],localization_runs:state.localizationRuns||[],gross_documentation_draft:state.grossDoc?{...state.grossDoc,reviewed_annotations_changed:JSON.stringify(state.grossDoc.accepted_annotations)!==JSON.stringify(reviewedObservations()),measurements_changed:JSON.stringify(state.grossDoc.measurement_snapshot)!==JSON.stringify(state.measurements.map(labelMeasure)),quantification_changed:state.grossDoc.quantification_snapshot!==quantificationSnapshot()}:null,image_quality:state.qc||{status:'Not screened'},quality_screen_detail:state.insightQc||null,
   vision_model:state.analysis?{model:state.analysis.model||'Unknown',status:state.analysis.status,latency_ms:state.analysisLatencyMs||null,timing_ms:state.analysisTiming||null,input_current:analysisCurrent(),
     morphology_unvalidated:state.analysis.interpretation?.answer||null,interpretation:state.analysis.interpretation||null,localization_summary:state.analysis.localization_summary||null,
     no_calibrated_confidence_available:true}:null,
@@ -607,6 +608,8 @@ function buildRecord(){
 
 
 function quantifiableFindings(){return currentFindings().filter(r=>r.status==='Accepted'&&(r.source!=='AI'||analysisCurrent()));}
+function currentQuantification(){return state.quantification?.signature===quantificationSignature()?state.quantification:null;}
+function quantificationSnapshot(){const q=currentQuantification();return q?JSON.stringify({counts:q.counts,areas:q.areas}):null;}
 function quantificationSignature(){return JSON.stringify({image:state.entry?.id,scale:state.mmPerPixel,verified:state.scaleVerified,regions:quantifiableFindings().map(r=>({id:r.id,label:r.label,box:r.box,points:r.points}))});}
 function polygonArea(points){return Math.abs(points.reduce((s,p,i)=>{const q=points[(i+1)%points.length];return s+p.x*q.y-q.x*p.y;},0))/2;}
 function rasterPolygon(points,width,height,sx,sy,mask){
@@ -641,10 +644,10 @@ function quantificationDialog(){
  const update=()=>{const picked=selected('count').map(i=>rows[i]);let overlaps=0;for(let i=0;i<picked.length;i++)for(let j=i+1;j<picked.length;j++)if(countOverlap(picked[i],picked[j])>.2)overlaps++;
  $('countPreview').textContent=picked.length+' selected'+(overlaps?' · '+overlaps+' overlapping pair(s); check for duplicates.':'');$('countAttest').checked=false;};
  document.querySelectorAll('[data-count-index]').forEach(el=>el.onchange=update);
- $('saveCount').onclick=()=>{const name=$('countName').value.trim(),picked=selected('count').map(i=>rows[i]);if(!name||!picked.length||!$('countAttest').checked)return toast('Name the structure, select individual annotations and confirm the count.');const q=current();q.counts.push({label:name,count:picked.length,ids:picked.map(r=>r.id),scope:'operator-confirmed visible structures only; not exhaustive biological count'});state.quantification=q;$('quantSaved').textContent='Recorded '+picked.length+' '+name+'.';};
+ $('saveCount').onclick=()=>{const name=$('countName').value.trim(),picked=selected('count').map(i=>rows[i]);if(!name||!picked.length||!$('countAttest').checked)return toast('Name the structure, select individual annotations and confirm the count.');const q=current();q.counts=q.counts.filter(x=>x.label.toLowerCase()!==name.toLowerCase());q.counts.push({label:name,count:picked.length,ids:picked.map(r=>r.id),scope:'operator-confirmed visible structures only; not exhaustive biological count'});state.quantification=q;$('quantSaved').textContent='Recorded '+picked.length+' '+name+'.';};
  $('saveArea').onclick=()=>{const name=$('areaName').value.trim(),idx=$('areaDenominator').value,ids=selected('area');if(!name||idx===''||!ids.length||ids.includes(Number(idx)))return toast('Name the area and choose separate reference and target outlines.');const ref=contours[Number(idx)],targets=ids.map(i=>contours[i]);let v;try{v=contourFraction(ref.points,targets.map(r=>r.points),state.naturalWidth,state.naturalHeight);}catch(e){return toast(e.message);}
  if(v.outside_grid_pixels>0){$('areaPreview').textContent='Target extends outside the reference outline. Correct the outlines before recording.';return;}
- const scale=state.scaleVerified&&state.mmPerPixel>0?state.mmPerPixel:null;const q=current();q.areas.push({...v,label:name,denominator_id:ref.id,target_ids:targets.map(r=>r.id),approx_mm2:scale?v.intersection_pixels*scale*scale:null,reference_mm2:scale?v.denominator_pixels*scale*scale:null,scope:'2D photographed area; not volumetric or histologic percentage'});state.quantification=q;$('areaPreview').textContent=v.percent.toFixed(1)+'% of reference area'+(scale?' · approximately '+(v.intersection_pixels*scale*scale).toFixed(1)+' mm² (operator-calibrated)':' · uncalibrated');$('quantSaved').textContent='Area recorded.';};
+ const scale=state.scaleVerified&&state.mmPerPixel>0?state.mmPerPixel:null;const q=current();q.areas=q.areas.filter(x=>x.label.toLowerCase()!==name.toLowerCase()||x.denominator_id!==ref.id);q.areas.push({...v,label:name,denominator_id:ref.id,target_ids:targets.map(r=>r.id),approx_mm2:scale?v.intersection_pixels*scale*scale:null,reference_mm2:scale?v.denominator_pixels*scale*scale:null,scope:'2D photographed area; not volumetric or histologic percentage'});state.quantification=q;$('areaPreview').textContent=v.percent.toFixed(1)+'% of reference area'+(scale?' · approximately '+(v.intersection_pixels*scale*scale).toFixed(1)+' mm² (operator-calibrated)':' · uncalibrated');$('quantSaved').textContent='Area recorded.';};
  const q=current();if(q.counts.length||q.areas.length)$('quantSaved').textContent=q.counts.length+' count record(s), '+q.areas.length+' area record(s) saved for current annotations.';
  });
 }
@@ -679,11 +682,11 @@ function grossDialog(){
  openDialog('Gross description · working draft','<p>Use only non-identifiable teaching data. No diagnosis, stage or sampling recommendation is generated.</p><div class="gross-fields">'+fields.map(([id,name])=>'<div class="field"><label for="gross_'+id+'">'+name+'</label><input id="gross_'+id+'" maxlength="300" placeholder="Not recorded"></div>').join('')+'</div><div class="field"><label for="grossText">Editable description</label><textarea id="grossText" rows="7" maxlength="4000"></textarea></div><p id="grossCount" class="subtext"></p><div class="action-row"><button id="refreshGross" class="button subtle">Refresh from reviewed findings</button><button id="copyGross" class="button subtle">Copy draft</button><button id="saveGross" class="button strong">Save draft</button></div>',()=>{
   for(const [id] of fields)$('gross_'+id).value=d[id]||'';
   $('grossText').value=d.text||defaultGrossText();
-  $('grossCount').textContent=reviewedObservations().length+' accepted annotations (not a verified count of biological structures).'+(d.text&&(JSON.stringify(d.accepted_annotations)!==JSON.stringify(reviewedObservations())||JSON.stringify(d.measurement_snapshot)!==JSON.stringify(state.measurements.map(labelMeasure)))?' Findings or measurements changed; review or refresh the draft.':'');
-  const capture=()=>{const v={status:'UNFINALIZED_OPERATOR_DRAFT',text:$('grossText').value,accepted_annotations:state.grossDoc?.accepted_annotations||reviewedObservations(),measurement_snapshot:state.grossDoc?.measurement_snapshot||state.measurements.map(labelMeasure),updated_at:new Date().toISOString()};for(const [id] of fields)v[id]=$('gross_'+id).value;return v;};
+  $('grossCount').textContent=reviewedObservations().length+' accepted annotations (not a verified count of biological structures).'+(d.text&&(JSON.stringify(d.accepted_annotations)!==JSON.stringify(reviewedObservations())||JSON.stringify(d.measurement_snapshot)!==JSON.stringify(state.measurements.map(labelMeasure))||d.quantification_snapshot!==quantificationSnapshot())?' Findings or measurements changed; review or refresh the draft.':'');
+  const capture=()=>{const v={status:'UNFINALIZED_OPERATOR_DRAFT',text:$('grossText').value,accepted_annotations:state.grossDoc?.accepted_annotations||reviewedObservations(),measurement_snapshot:state.grossDoc?.measurement_snapshot||state.measurements.map(labelMeasure),quantification_snapshot:state.grossDoc?state.grossDoc.quantification_snapshot:quantificationSnapshot(),updated_at:new Date().toISOString()};for(const [id] of fields)v[id]=$('gross_'+id).value;return v;};
   const save=()=>state.grossDoc=capture();
   for(const [id] of fields)$('gross_'+id).oninput=save;$('grossText').oninput=save;
-  $('refreshGross').onclick=()=>{if(!confirm('Replace description text with the current reviewed annotations and measurements?'))return;$('grossText').value=defaultGrossText();state.grossDoc={...state.grossDoc,accepted_annotations:reviewedObservations(),measurement_snapshot:state.measurements.map(labelMeasure)};save();};
+  $('refreshGross').onclick=()=>{if(!confirm('Replace description text with the current reviewed annotations and measurements?'))return;$('grossText').value=defaultGrossText();state.grossDoc={...state.grossDoc,accepted_annotations:reviewedObservations(),measurement_snapshot:state.measurements.map(labelMeasure),quantification_snapshot:quantificationSnapshot()};save();};
   $('copyGross').onclick=async()=>{save();try{await navigator.clipboard.writeText(fields.map(([id,name])=>name+': '+(state.grossDoc[id]||'Not recorded')).join('\n')+'\n\n'+state.grossDoc.text+'\nWorking draft – verify before use.');toast('Draft copied.');}catch{toast('Clipboard unavailable; select and copy the draft text.');}};
   $('saveGross').onclick=()=>{save();closeDialog();toast('Working draft saved in this session. Export JSON to retain it.');};
  });
