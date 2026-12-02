@@ -186,7 +186,7 @@ function draw(){
   if(state.layerOptions?.regions===false)continue;
   if(r.status==='Rejected'||r.status==='Superseded')continue;
   if(state.isolateBox&&state.selected&&state.selected!==r.id)continue;
-  if(r.source==='AI'&&!analysisCurrent())continue;
+  if(r.source==='AI'&&(!analysisCurrent()||(r.analysis_input&&r.analysis_input!==state.analysisKey)))continue;
   const x=geometry.x+r.box[0]/1000*geometry.width,y=geometry.y+r.box[1]/1000*geometry.height;
   const width=r.box[2]/1000*geometry.width,height=r.box[3]/1000*geometry.height;
   ctx.save();ctx.strokeStyle=r.status==='Accepted'?'#83e5c8':r.review_tier==='broad'?'#a6c9eb':r.review_tier==='uncertain'?'#f3b98c':'#f0cd78';ctx.lineWidth=state.selected===r.id?3:1.5;ctx.globalAlpha=state.selected&&state.selected!==r.id ? .62 : 1;
@@ -261,7 +261,7 @@ canvas.addEventListener('pointerdown',e=>{
  const p=point(e);
  if(state.tool==='select'&&p.within){
   const g=geom(),nx=p.x/state.naturalWidth*1000,ny=p.y/state.naturalHeight*1000,tx=12/g.width*1000,ty=12/g.height*1000;
-  const visible=state.regions.filter(r=>r.box&&(r.source!=='AI'||analysisCurrent())&&r.status!=='Rejected'&&r.status!=='Superseded'&&state.layerOptions?.regions!==false&&(!state.isolateBox||!state.selected||state.selected===r.id));
+  const visible=state.regions.filter(r=>r.box&&(r.source!=='AI'||(analysisCurrent()&&(!r.analysis_input||r.analysis_input===state.analysisKey)))&&r.status!=='Rejected'&&r.status!=='Superseded'&&state.layerOptions?.regions!==false&&(!state.isolateBox||!state.selected||state.selected===r.id));
   const selected=visible.find(r=>r.id===state.selected);let handle=null;
   if(selected){const [x,y,w,h]=selected.box;for(const [a,z,k] of [[x,y,'nw'],[x+w,y,'ne'],[x,y+h,'sw'],[x+w,y+h,'se']])if(Math.abs(nx-a)<=tx&&Math.abs(ny-z)<=ty){handle=k;break;}}
   const hit=handle?selected:visible.filter(r=>nx>=r.box[0]&&nx<=r.box[0]+r.box[2]&&ny>=r.box[1]&&ny<=r.box[1]+r.box[3]).sort((a,b)=>a.box[2]*a.box[3]-b.box[2]*b.box[3])[0];
@@ -328,21 +328,21 @@ function repeatability(old,now){
 function fastProposals(raw){
  const sorted=(raw||[]).filter(x=>geometryOK(x)&&!x.scope_warning&&x.crop_check!=='disagrees'&&x.crop_check!=='distributed').map(x=>{
   const label=String(x.label||'Visible structure').replace(/^Possible /i,'').replace(/Discrete nodular region/i,'Rounded structure');
-  return {...x,label,review_tier:'uncertain',crop_check:'not_checked',rationale:'AI-localized visible feature; confirm its location and identity.'};
+  return {...x,label,review_tier:'uncertain',crop_check:'not_checked',rationale:x.model==='Local pixel contrast v1'?x.rationale:'AI-localized visible feature; confirm its location and identity.'};
  }).sort((a,b)=>Number(/cyst/i.test(b.label))-Number(/cyst/i.test(a.label))||a.box[1]-b.box[1]||a.box[0]-b.box[0]);
  const kept=[];for(const x of sorted){if(kept.some(y=>boxIoU(x.box,y.box)>.55))continue;kept.push(x);if(kept.length>=12)break;}
  return kept;
 }
-function mergeFastRegions(existing,candidates,key,model,now){
+function mergeFastRegions(existing,candidates,key,model,now,retainPending=false){
  const active=existing.filter(r=>r.source==='AI'&&r.analysis_input===key&&!['Rejected','Superseded'].includes(r.status));
  const preserved=active.filter(r=>['Accepted','Edited'].includes(r.status));
  const used=new Set();const next=[];
  for(const x of candidates){if(preserved.some(r=>geometryOK(r)&&boxIoU(r.box,x.box)>.55))continue;
   const match=active.filter(r=>r.status==='Pending'&&!used.has(r.id)&&geometryOK(r)&&boxIoU(r.box,x.box)>.55).sort((a,b)=>boxIoU(b.box,x.box)-boxIoU(a.box,x.box))[0];
   if(match)used.add(match.id);
-  next.push({id:match?.id||'AI-'+now+'-'+next.length,display_id:match?.display_id,label:x.label,rationale:x.rationale,box:[...x.box],original_box:[...x.box],status:'Pending',source:'AI',model,analysis_input:key,target_id:x.target_id,crop_check:'not_checked',review_tier:'uncertain'});
+  next.push({id:match?.id||'AI-'+now+'-'+next.length,display_id:match?.display_id,label:x.label,rationale:x.rationale,box:[...x.box],original_box:[...x.box],status:'Pending',source:'AI',model:x.model||model,analysis_input:key,target_id:x.target_id,crop_check:'not_checked',review_tier:'uncertain'});
  }
- return [...existing.filter(r=>!used.has(r.id)).map(r=>r.source==='AI'&&r.status!=='Superseded'&&!preserved.includes(r)?{...r,status:'Superseded',prior_status:r.status}:r),...next];
+ return [...existing.filter(r=>!used.has(r.id)).map(r=>r.source==='AI'&&r.status!=='Superseded'&&!preserved.includes(r)&&!(retainPending&&active.includes(r))?{...r,status:'Superseded',prior_status:r.status}:r),...next];
 }
 async function boundedInsight(path,payload,parent,ms){
  const child=new AbortController(),stop=()=>child.abort();if(parent.signal.aborted)stop();else parent.signal.addEventListener('abort',stop,{once:true});const timer=setTimeout(stop,ms);
@@ -441,11 +441,22 @@ async function runRefine(target){
  finally{clearTimeout(timer);if(state.request===ctrl){state.request=null;state.working=false;$('aiBtn').disabled=false;$('cancelAiBtn').hidden=true;$('refineBroad').disabled=false;if(ctrl.signal.aborted)setStatus('Region refinement cancelled · existing work preserved');}}
 }
 
+function localContrastProposals(){
+ try{if(!window.MopecLocalizer||!state.image)return {status:'unsupported',candidates:[],reason:'Local pixel engine unavailable'};const scale=Math.min(1,480/Math.max(state.naturalWidth,state.naturalHeight)),cv=document.createElement('canvas');cv.width=Math.max(1,Math.round(state.naturalWidth*scale));cv.height=Math.max(1,Math.round(state.naturalHeight*scale));const ctx=cv.getContext('2d',{willReadFrequently:true});if(state.useProcessedForAI){const v=state.viewAdjustment;ctx.filter='brightness('+(100+v.brightness)+'%) contrast('+v.contrast+'%) saturate('+v.saturation+'%)';}ctx.drawImage(state.image,0,0,cv.width,cv.height);return window.MopecLocalizer.propose(ctx.getImageData(0,0,cv.width,cv.height).data,cv.width,cv.height);}catch{return {status:'unsupported',candidates:[],reason:'Image pixels could not be read locally'};}
+}
+function detectionDisposition(raw,previous,local){
+ const cloud=Array.isArray(raw?.candidates)?fastProposals(raw.candidates):[];
+ const incomplete=!raw||raw.status==='partial'||raw.searches?.some(x=>x.status==='failed'||x.invalid_count>0);
+ if(cloud.length)return {candidates:cloud,mode:'cloud',retainPending:!!incomplete};
+ if(previous.length)return {candidates:[],mode:'retained',retainPending:true};
+ const fallback=Array.isArray(local?.candidates)?fastProposals(local.candidates):[];
+ return {candidates:fallback,mode:fallback.length?'local':'empty',retainPending:true};
+}
 function analyze({force=false}={}){
  permissionThen(async()=>{
  if(state.working||!state.image)return;
  const inputImage=state.image,analysisKey=currentAnalysisKey(),startedAt=performance.now();
- if(!force&&analysisCurrent()&&state.analysis.candidates?.length){openResults();return;}
+ if(!force&&analysisCurrent()&&state.analysis.candidates?.length&&state.analysis.localization_mode==='cloud'&&state.analysis.status==='preliminary'){state.layerOptions=state.layerOptions||{regions:true,labels:true,contours:true,measurements:true,mask:true,opacity:28};state.layerOptions.regions=true;draw();openResults();return;}
  const ctrl=new AbortController();state.request=ctrl;state.working=true;
  const button=$('aiBtn'),buttonHTML=button.innerHTML;button.disabled=true;button.textContent='Analyzing…';$('cancelAiBtn').hidden=false;
  const clock=$('analysisClock');clock.hidden=false;let phase='Finding structures';setStatus('Locating visible structures…');
@@ -455,28 +466,35 @@ function analyze({force=false}={}){
  try{
   const image=encodeImage(1280);if(!image)throw Error('Could not prepare image');
   const encodedAt=performance.now(),organ=state.entry?.kind==='catalog'?String(state.entry.organ||'Unknown'):'',source=organ?'Organ hint only: '+organ:'Unlabeled gross specimen photograph';
-  const interpretation=boundedInsight('/api/insight/interpret',{image,source},ctrl,18000);
-  const raw=await boundedInsight('/api/insight/detect',{image,profile:state.localizationProfile||'morphology',organ_hint:/kidney|renal/i.test(organ)?'kidney':null},ctrl,8000);
+  const priorRegions=state.regions.filter(r=>r.source==='AI'&&r.analysis_input===analysisKey&&!['Rejected','Superseded'].includes(r.status));
+  const priorAssessment=analysisCurrent()?state.analysis.interpretation:null;
+  const raw=await boundedInsight('/api/insight/detect',{image,profile:state.localizationProfile||'morphology',organ_hint:/kidney|renal/i.test(organ)?'kidney':null},ctrl,9500);
   if(!current())return;
-  const detectedAt=performance.now(),result=raw&&Array.isArray(raw.candidates)?raw:{status:'partial',model:'Localization unavailable',candidates:[],searches:[],scope_excluded:[],review_budget_excluded:0,localization_error:'Detector unavailable or timed out.'};
-  result.raw_candidates=result.candidates||[];result.candidates=fastProposals(result.raw_candidates);
-  result.crop_checks=[];result.status=result.localization_error?'partial':result.searches?.some(s=>s.status==='failed')?'partial':result.candidates.length?'preliminary':'no_localized_proposals';
-  result.localization_summary=result.candidates.length?result.candidates.length+' localized features for review. Broad search regions are excluded from the image.':'No discrete features localized. The assessment is separate.';
+  const local=!fastProposals(raw?.candidates||[]).length&&!priorRegions.length&&state.localizationProfile!=='renal_landmarks'?localContrastProposals():null;
+  const decision=detectionDisposition(raw,priorRegions,local);
+  const detectedAt=performance.now(),result=raw&&Array.isArray(raw.candidates)?raw:{status:'partial',model:'Localization unavailable',candidates:[],searches:[],scope_excluded:[],review_budget_excluded:0,localization_error:'Cloud detector unavailable or timed out.'};
+  result.raw_candidates=result.candidates||[];result.candidates=decision.candidates;result.localization_mode=decision.mode;result.local_fallback=local?{status:local.status,reason:local.reason}:null;result.retained_count=decision.mode==='retained'?priorRegions.length:0;
+  if(decision.mode==='local')result.model='Local pixel contrast v1';
+  result.crop_checks=[];result.status=decision.mode!=='cloud'||decision.retainPending?'partial':'preliminary';
+  result.localization_summary=decision.mode==='cloud'?result.candidates.length+' cloud-localized candidates for review. '+(decision.retainPending?'Incomplete search; previous findings retained.':''):decision.mode==='local'?result.candidates.length+' local contrast proposals for review. Cloud localization returned no usable coordinates; these are pixel-derived, not AI classifications.':decision.mode==='retained'?priorRegions.length+' previous proposals retained. Latest localization returned no usable coordinates; prior labels are not newly confirmed.':'No usable locations returned. '+(local?.reason||'Cloud search incomplete or no discrete feature localized.')+' This does not establish absence of a finding.';
   result.morphology=result.localization_summary;result.interpretation_pending=true;
   const previous=(state.localizationRuns||[]).filter(r=>r.input_key===analysisKey&&!r.method).at(-1);result.repeatability=previous?{...repeatability(previous.displayed,result.candidates),incomplete_run:previous.status==='partial'||result.status==='partial'}:null;
   state.analysis=result;state.analysisKey=analysisKey;state.analysisLatencyMs=Math.round(detectedAt-startedAt);state.analysisTiming={encode_ms:Math.round(encodedAt-startedAt),request_ms:Math.round(detectedAt-encodedAt),parse_ms:0};
-  if(!result.localization_error){state.regions=mergeFastRegions(state.regions,result.candidates,analysisKey,result.model||'Unknown',Date.now());}
+  if(result.candidates.length)state.regions=mergeFastRegions(state.regions,result.candidates,analysisKey,result.model||'Unknown',Date.now(),decision.retainPending);
+  state.layerOptions=state.layerOptions||{regions:true,labels:true,contours:true,measurements:true,mask:true,opacity:28};state.layerOptions.regions=true;
   ensureRegionNames();
   const selected=availableRegions().find(r=>r.id===state.selected)||availableRegions().find(r=>r.source==='AI');
   if(selected)chooseRegion(selected.id);else {state.selected=null;state.regionContextId=null;state.lastRegionId=null;syncRegionChip(null);}
-  state.isolateBox=false;$('isolateBox').checked=false;setReviewView(result.candidates.length?'regions':'assessment');renderResults();openResults();draw();published=true;
-  setStatus(result.candidates.length+' localized features · '+(state.analysisLatencyMs/1000).toFixed(1)+' s · assessment loading');phase='Preparing assessment';
-  const answer=await interpretation;if(!current())return;
+  state.isolateBox=false;$('isolateBox').checked=false;setReviewView(availableRegions().length?'regions':'assessment');renderResults();openResults();draw();published=true;
+  const detectionStatus=decision.mode==='cloud'?result.candidates.length+' cloud proposals':decision.mode==='local'?result.candidates.length+' pixel proposals (cloud unavailable/empty)':decision.mode==='retained'?priorRegions.length+' previous proposals retained':'No usable locations';
+  setStatus(detectionStatus+' · '+(state.analysisLatencyMs/1000).toFixed(1)+' s · assessment loading');phase='Preparing assessment';
+  const answer=await boundedInsight('/api/insight/interpret',{image:encodeImage(960),source},ctrl,15000);if(!current())return;
   result.interpretation_pending=false;
-  result.interpretation=answer?.answer?{answer:String(answer.answer),sources:answer.sources||[],model:answer.model||null,type:answer.type}:null;
+  result.interpretation=answer?.answer?{answer:String(answer.answer),sources:answer.sources||[],model:answer.model||null,type:answer.type}:priorAssessment||null;
+  result.interpretation_reused=!answer?.answer&&!!priorAssessment;
   result.interpretation_elapsed_ms=Math.round(performance.now()-startedAt);
   state.localizationRuns=[...(state.localizationRuns||[]),{at:new Date().toISOString(),input_key:analysisKey,interpretation:result.interpretation,model:result.model,searches:result.searches,checks:[],proposals:result.raw_candidates,scope_excluded:result.scope_excluded||[],displayed:result.candidates,repeatability:result.repeatability,status:result.status,elapsed_ms:state.analysisLatencyMs,interpretation_elapsed_ms:result.interpretation_elapsed_ms}].slice(-6);
-  renderResults();draw();setStatus(result.candidates.length+' localized features · '+(state.analysisLatencyMs/1000).toFixed(1)+' s'+(result.interpretation?' · assessment ready':' · assessment unavailable'));
+  renderResults();draw();setStatus(detectionStatus+' · '+(state.analysisLatencyMs/1000).toFixed(1)+' s'+(result.interpretation_reused?' · previous assessment retained':result.interpretation?' · assessment ready':' · assessment unavailable'));
  }catch(err){if(state.request===ctrl&&!ctrl.signal.aborted){setStatus(published?'Regions retained · assessment unavailable':'Analysis unavailable · retry');toast(err.message);}}
  finally{clearInterval(tick);if(state.request===ctrl){if(state.analysis?.interpretation_pending){state.analysis.interpretation_pending=false;renderResults();}state.working=false;state.request=null;clock.hidden=true;button.disabled=false;button.innerHTML=buttonHTML;$('cancelAiBtn').hidden=true;$('refineBroad').disabled=false;if(ctrl.signal.aborted)setStatus('Analysis cancelled · existing findings retained');}}
  });
@@ -526,7 +544,7 @@ function regionExtent(r){const box=regionBox(r);if(!geometryOK({box}))return '';
 function renderResults(){
  ensureRegionNames();
  if(state.regionContextId){const target=activeContext();if(!target){state.regionContextId=null;state.suppressAutoRegion=true;}syncRegionChip(target);}
- const visibleCount=[...state.regions,...state.manual].filter(r=>r.status!=='Rejected'&&r.status!=='Superseded'&&(r.source!=='AI'||analysisCurrent())).length;
+ const visibleCount=[...state.regions,...state.manual].filter(r=>r.status!=='Rejected'&&r.status!=='Superseded'&&(r.source!=='AI'||(analysisCurrent()&&(!r.analysis_input||r.analysis_input===state.analysisKey)))).length;
  $('regionCount').textContent=visibleCount||'';
  $('resultsCount').textContent=visibleCount?'('+visibleCount+')':'';
  const q=$('qcSummary');
@@ -546,11 +564,11 @@ function renderResults(){
   const activeKey=currentAnalysisKey();
   const stale=state.analysisKey!==activeKey;
   x.innerHTML='<h3>Specimen interpretation</h3><p class="evidence-note">AI assessment · professional review required</p>'+(stale?'<p class="warning">Analysis input changed. Reanalyze before comparing.</p>':'')+'<div id="interpretationBody" class="interpretation-body"></div><div id="interpretationRefs" class="interpretation-refs"></div><details><summary>Localization summary</summary><p>'+readable+'</p></details><details><summary>Model, timing & limitations</summary><p>Localization model: '+escapeHtml(a.model||'Unknown')+'</p><p>Interpretation model: '+escapeHtml(a.interpretation?.model||'Unavailable')+'</p><p>Localization: '+(state.analysisLatencyMs?(state.analysisLatencyMs/1000).toFixed(1)+' s':'Not recorded')+'</p><p>Assessment: '+(a.interpretation_elapsed_ms?(a.interpretation_elapsed_ms/1000).toFixed(1)+' s':a.interpretation_pending?'In progress':'Not recorded')+'</p><p>Request: '+(state.analysisTiming?state.analysisTiming.request_ms+' ms':'Not measured')+'</p><p>Organ hypothesis: '+escapeHtml(a.organ_hypothesis||'Not established')+'</p><p>Confidence: not available. No held-out expert evaluation or probability calibration has been completed. Gross images alone do not establish diagnosis.</p></details>';
-  const body=$('interpretationBody');if(a.interpretation?.answer){renderChatMarkdown(body,a.interpretation.answer);for(const ref of a.interpretation.sources||[]){const url=safeUrl(ref.source_url);if(!url)continue;const link=document.createElement('a');link.href=url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='['+(ref.reference_number||'Source')+'] '+ref.title;$('interpretationRefs').append(link);}}else body.textContent=a.interpretation_pending?'Preparing specimen assessment…':'Assessment unavailable. Retry analysis or ask Insight.';
+  const body=$('interpretationBody');if(a.interpretation?.answer){renderChatMarkdown(body,(a.interpretation_reused?'**Previous assessment retained (not a new model result).**\n\n':'')+a.interpretation.answer);for(const ref of a.interpretation.sources||[]){const url=safeUrl(ref.source_url);if(!url)continue;const link=document.createElement('a');link.href=url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='['+(ref.reference_number||'Source')+'] '+ref.title;$('interpretationRefs').append(link);}}else body.textContent=a.interpretation_pending?'Preparing specimen assessment…':'Assessment unavailable. Retry analysis or ask Insight.';
 
  }
  $('refineBroad').hidden=!analysisCurrent()||!(state.analysis?.scope_excluded||[]).length;$('refineBroad').disabled=state.working;$('compareReference').hidden=!analysisCurrent();$('rerunAnalysis').hidden=!state.analysis;
- const list=$('regionsList'),items=currentFindings();const active=items.filter(r=>r.status!=='Rejected'&&(r.source!=='AI'||analysisCurrent()));if(!active.some(r=>r.id===state.selected))state.selected=active[0]?.id||null;const at=active.findIndex(r=>r.id===state.selected);$('findingPosition').textContent=at>=0?(at+1)+' / '+active.length+' findings':'0 findings';$('previousFinding').disabled=at<=0;$('nextFinding').disabled=at<0||at>=active.length-1;
+ const list=$('regionsList'),items=currentFindings();const active=items.filter(r=>r.status!=='Rejected'&&(r.source!=='AI'||(analysisCurrent()&&(!r.analysis_input||r.analysis_input===state.analysisKey))));if(!active.some(r=>r.id===state.selected))state.selected=active[0]?.id||null;const at=active.findIndex(r=>r.id===state.selected);$('findingPosition').textContent=at>=0?(at+1)+' / '+active.length+' findings':'0 findings';$('previousFinding').disabled=at<=0;$('nextFinding').disabled=at<0||at>=active.length-1;
  if(!items.length){list.innerHTML='<p class="muted">'+(state.analysis?'No usable locations returned. Open Assessment for the specimen interpretation, or retry Analyze image.':'No regions yet. Draw an outline or request preliminary AI suggestions.')+'</p>';return;}
  list.innerHTML='';
  for(const item of items){
@@ -558,9 +576,9 @@ function renderResults(){
   const wide=item.review_tier==='broad';el.innerHTML='<div class="region-top"><button class="region-title text-button" data-action="select" type="button">'+escapeHtml(regionName(item)+' · '+item.label)+'</button><span class="region-status">'+escapeHtml(item.status==='Pending'?(item.review_tier==='broad'?'Broad region':item.review_tier==='uncertain'?'Review':'Pending'):item.status)+'</span></div>'+
     '<p class="region-location">'+escapeHtml(regionSpatialInfo(item))+(regionExtent(item)?' · '+escapeHtml(regionExtent(item)):'')+'</p>'+
     '<div class="region-actions"><button data-action="locate" hidden>Locate</button><div class="region-primary"><button data-action="accept">✓ Accept</button><button data-action="reject">× Reject</button><button data-action="ask">Explain finding</button></div><details class="region-edit"><summary>Edit & measure</summary><div class="region-edit-grid"><button data-action="edit">'+(item.box?'Edit box':'Rename')+'</button><button data-action="rename">Rename</button><button data-action="trace">Trace boundary</button><button data-action="mask">Refine mask</button><button data-action="measure">Measure region</button></div></details></div>';
-  if(state.selected===item.id&&state.image&&geometryOK({box:regionBox(item)})){const preview=document.createElement('div');preview.className='region-preview';const im=document.createElement('img');im.alt='Crop of '+regionName(item);im.src=encodeRegion(regionBox(item));const note=document.createElement('div');const label=document.createElement('strong');label.textContent=item.source==='AI'?'Proposed morphology':'Operator annotation';const copy=document.createElement('span');copy.textContent=item.source==='AI'?'Check this structure against the photograph before accepting.':'Review the selected region.';note.append(label,copy);preview.append(im,note);el.insertBefore(preview,el.querySelector('.region-actions'));}if(item.source==='AI'&&!analysisCurrent())el.querySelectorAll('button').forEach(btn=>btn.disabled=true);
+  if(state.selected===item.id&&state.image&&geometryOK({box:regionBox(item)})){const preview=document.createElement('div');preview.className='region-preview';const im=document.createElement('img');im.alt='Crop of '+regionName(item);im.src=encodeRegion(regionBox(item));const note=document.createElement('div');const label=document.createElement('strong');label.textContent=item.model==='Local pixel contrast v1'?'Pixel contrast proposal':item.source==='AI'?'Proposed morphology':'Operator annotation';const copy=document.createElement('span');copy.textContent=item.model==='Local pixel contrast v1'?'Local image contrast only. Rename or reject after reviewing; not tissue classification.':item.source==='AI'?'Check this structure against the photograph before accepting.':'Review the selected region.';note.append(label,copy);preview.append(im,note);el.insertBefore(preview,el.querySelector('.region-actions'));}if(item.source==='AI'&&(!analysisCurrent()||(item.analysis_input&&item.analysis_input!==state.analysisKey)))el.querySelectorAll('button').forEach(btn=>btn.disabled=true);
   el.querySelector('[data-action=select]').onclick=()=>el.querySelector('[data-action=locate]').click();el.querySelector('[data-action=locate]').onclick=()=>{chooseRegion(item.id);setTool('select');draw();renderResults();};
-  el.querySelector('[data-action=accept]').disabled=item.review_tier==='broad'||(item.source==='AI'&&!analysisCurrent());el.querySelector('[data-action=accept]').onclick=()=>reviewRegion(item.id,'Accepted');
+  el.querySelector('[data-action=accept]').disabled=item.review_tier==='broad'||(item.source==='AI'&&(!analysisCurrent()||(item.analysis_input&&item.analysis_input!==state.analysisKey)));el.querySelector('[data-action=accept]').onclick=()=>reviewRegion(item.id,'Accepted');
   el.querySelector('[data-action=edit]').onclick=()=>{if(item.box){state.selected=item.id;document.querySelector('[data-tool=select]').click();draw();renderResults();toast('Drag the box or its corner handles.');}else reviewRegion(item.id,'Edited');};
   el.querySelector('[data-action=mask]').hidden=item.status==='Rejected';el.querySelector('[data-action=mask]').onclick=()=>window.MopecInsightBridge?.editMaskFor?.(item.id);
   el.querySelector('[data-action=trace]').hidden=item.status==='Rejected'||!item.box;el.querySelector('[data-action=trace]').onclick=()=>reviewRegion(item.id,'Redraw');
@@ -575,7 +593,7 @@ function renderResults(){
  }
 }
 function currentFindings(){return [...state.regions,...state.manual].filter(r=>r.status!=='Superseded').sort((a,b)=>Number(b.status==='Pending'||b.status==='Edited')-Number(a.status==='Pending'||a.status==='Edited'));}
-function stepFinding(delta){const a=currentFindings().filter(r=>r.status!=='Rejected'&&(r.source!=='AI'||analysisCurrent()));const i=a.findIndex(r=>r.id===state.selected);const n=a[i+delta];if(!n)return;chooseRegion(n.id);renderResults();draw();document.querySelector('.region.selected')?.scrollIntoView({block:'nearest'});}
+function stepFinding(delta){const a=currentFindings().filter(r=>r.status!=='Rejected'&&(r.source!=='AI'||(analysisCurrent()&&(!r.analysis_input||r.analysis_input===state.analysisKey))));const i=a.findIndex(r=>r.id===state.selected);const n=a[i+delta];if(!n)return;chooseRegion(n.id);renderResults();draw();document.querySelector('.region.selected')?.scrollIntoView({block:'nearest'});}
 function appendInline(root,text){
  const parts=String(text).split(/(\*\*[^*]+\*\*)/g);
  for(const part of parts){
@@ -664,7 +682,7 @@ function ensureRegionNames(){
  for(const r of [...state.regions,...state.manual]){if(!r.display_id)r.display_id=(r.source==='AI'?'AI ':'M ')+(++serial[r.source==='AI'?'AI':'M']);}
 }
 function regionName(r){ensureRegionNames();return r?.display_id||'Region';}
-function availableRegions(){return [...state.regions,...state.manual].filter(r=>r.status!=='Rejected'&&r.status!=='Superseded'&&(r.source!=='AI'||analysisCurrent()));}
+function availableRegions(){return [...state.regions,...state.manual].filter(r=>r.status!=='Rejected'&&r.status!=='Superseded'&&(r.source!=='AI'||(analysisCurrent()&&(!r.analysis_input||r.analysis_input===state.analysisKey))));}
 function pointInContour(p,points){let inside=false;for(let i=0,j=points.length-1;i<points.length;j=i++){const a=points[i],z=points[j];if((a.y>p.y)!==(z.y>p.y)&&p.x<(z.x-a.x)*(p.y-a.y)/(z.y-a.y)+a.x)inside=!inside;}return inside;}
 function regionBox(r){
  if(!r)return null;if(r.box)return r.box;
@@ -681,7 +699,7 @@ function resolveRegion(question,attach){
  if(unique.length){const region=active.find(r=>r.display_id===unique[0]);return region?{region}:{error:unique[0]+(all.some(r=>r.display_id===unique[0])?' is no longer an active region. Select a current finding.':' is not present in this image. Check the region number.')};}
  if(/\b(?:whole|entire|overall|both)\s+(?:image|photo(?:graph)?|specimen[s]?|kidneys?)\b|\b(?:tell me about|describe|interpret|analy[sz]e|explain)\s+(?:(?:the|this)\s*)?(?:image|photo(?:graph)?|specimen)\b/i.test(question))return {region:null,whole:true};
  const last=state.chatHistory?.at(-1);
- if(!unique.length&&last?.region_ids?.length>1&&/\b(?:them|they|these|those|both|difference|which|what can you tell me|what about|compare|larger|smaller|similar)\b/i.test(question)){const regions=last.region_ids.map(id=>active.find(r=>r.id===id));if(regions.every(r=>r&&geometryOK({box:regionBox(r)})))return {region:null,regions};return {error:'One of the previous comparison findings is no longer current. Select or name the active findings to compare.'};}
+ if(!unique.length&&last?.region_ids?.length>1&&/\b(?:them|they|their|these|those|both|difference|which|what can you tell me|what about|compare|larger|smaller|similar|measurements)\b/i.test(question)){const regions=last.region_ids.map(id=>active.find(r=>r.id===id));if(regions.every(r=>r&&geometryOK({box:regionBox(r)})))return {region:null,regions};return {error:'One of the previous comparison findings is no longer current. Select or name the active findings to compare.'};}
  if(state.regionContextId){const region=active.find(r=>r.id===state.regionContextId);if(region)return {region};return {error:'That region is no longer current. Select another region or ask about the whole specimen.'};}
  if(!state.suppressAutoRegion&&/\b(?:this|that|selected|highlighted)\s+(?:area|region|structure|finding|box|lesion|cyst|spot|one)\b|\b(?:what|where)\s+(?:is|are)\s+(?:this|that|it)\b|\b(?:could|can|does|is)\s+it\b|^\s*(?:what is it|what is this|identify|explain|describe)\s*[?.!]*$/i.test(question)&&!/\b(?:this|that)\s+(?:image|photo(?:graph)?|specimen)\b/i.test(question)){
   const region=active.find(r=>r.id===state.selected)||active.find(r=>r.id===state.lastRegionId);
@@ -734,8 +752,8 @@ async function send(question,attach){
  state.chatBusy=true;const startedAt=performance.now();$('sendBtn').disabled=true;$('chatInput').value='';
  addMessage('user',(regions.length>1?'['+regions.map(regionName).join(' vs ')+'] ':target?'['+regionName(target)+' · '+target.label+'] ':'')+question);
  const local=regions.length>1?null:target&&/\b(?:locate|highlight|show me where)\b/i.test(question)?regionName(target)+' is highlighted on the image. '+target.label+' · '+target.status+'.':target&&/\b(?:how (?:large|big|long|wide)|(?:recorded|saved) (?:measurement|length|size)|what (?:is|are) (?:its|the) (?:size|length|diameter|measurements?))\b/i.test(question)?(regionMeasurements(target).length?regionMeasurements(target).map(m=>(m.name||m.display_id)+': '+labelMeasure(m)+(m.region_geometry_review_required?' (verify endpoints after region edit)':'')).join('\n'):'No linked measurement has been recorded for '+regionName(target)+'. Use Measure region in Findings.'):localInsight(question,attach);if(local){const id='LOCAL-'+Date.now();state.chatHistory.push({role:'user',content:question,region_id:target?.id||null,region_ids:regionIds},{role:'assistant',content:local,region_id:target?.id||null,region_ids:regionIds,model:'Local application state',id});state.chatHistory=state.chatHistory.slice(-16);addMessage('assistant',local,[],{recordId:id,model:'Local application state',question});state.chatBusy=false;$('sendBtn').disabled=false;return;}
- const fallback=existingEvidence(target,regions,attach);const waiting=document.createElement('div');waiting.className='message assistant';waiting.textContent=regions.length>1?'Comparing '+regions.map(regionName).join(' and ')+'…':'Reviewing your question…';if(fallback){const preview=document.createElement('div');preview.className='rendered-response';renderChatMarkdown(preview,fallback);waiting.append(preview);}$('chatMessages').append(waiting);revealResponse(waiting);
- const ctrl=new AbortController(),caseImage=state.image;state.chatRequest=ctrl;$('cancelChat').hidden=false;const timer=setTimeout(()=>ctrl.abort('timeout'),fallback?10000:18000);
+ const fallback=existingEvidence(target,regions,attach);const waiting=document.createElement('div');waiting.className='message assistant';waiting.textContent=regions.length>1?'Comparing '+regions.map(regionName).join(' and ')+'…':'Reviewing your question…';if(fallback){const preview=document.createElement('details');const label=document.createElement('summary');label.textContent='Available recorded evidence';preview.append(label);const body=document.createElement('div');body.className='rendered-response';renderChatMarkdown(body,fallback);preview.append(body);waiting.append(preview);}$('chatMessages').append(waiting);revealResponse(waiting);
+ const ctrl=new AbortController(),caseImage=state.image;state.chatRequest=ctrl;$('cancelChat').hidden=false;const timer=setTimeout(()=>ctrl.abort('timeout'),18000);
  try{
   const payload={question,comparison_regions:regions.length>1?comparisonRecords(regions):null,region_context:target?{box:regionBox(target),display_id:regionName(target),label:target.label,status:target.status,location:regionSpatialInfo(target)}:null,source:state.entry?.kind==='catalog'?'Catalog organ hint (not verified by model): '+String(state.entry.organ||'Unknown')+(/\b(published diagnosis|source diagnosis|source label|source caption|catalog diagnosis|catalog label|published identification)\b/i.test(question)?'; published identification: '+String(state.entry.name||''):''):'User-provided research photograph; no verified source identification',
     image:attach?(regions.length>1?encodeComparison(regions):target?encodeRegion(regionBox(target)):encodeImage(850)):'',conversation:state.chatHistory.slice(-6).map(x=>({role:x.role,content:(x.region_ids?.length?'[Prior finding context: '+x.region_ids.map(id=>availableRegions().find(r=>r.id===id)?.display_id||'inactive').join(', ')+'] ':'')+x.content})),
@@ -801,7 +819,7 @@ function buildRecord(){
 }
 
 
-function quantifiableFindings(){return currentFindings().filter(r=>r.status==='Accepted'&&(r.source!=='AI'||analysisCurrent()));}
+function quantifiableFindings(){return currentFindings().filter(r=>r.status==='Accepted'&&(r.source!=='AI'||(analysisCurrent()&&(!r.analysis_input||r.analysis_input===state.analysisKey))));}
 function currentQuantification(){return state.quantification?.signature===quantificationSignature()?state.quantification:null;}
 function quantificationSnapshot(){const q=currentQuantification();return q?JSON.stringify({counts:q.counts,areas:q.areas}):null;}
 function quantificationSignature(){return JSON.stringify({image:state.entry?.id,scale:state.mmPerPixel,verified:state.scaleVerified,regions:quantifiableFindings().map(r=>({id:r.id,label:r.label,box:r.box,points:r.points}))});}
@@ -840,14 +858,18 @@ async function runGrossingTask(id){
  if(!PA_TASKS.some(t=>t[0]===id)||state.working||!analysisCurrent())return;
  const key=currentAnalysisKey(),im=state.image,ctrl=new AbortController(),start=performance.now(),task=PA_TASKS.find(t=>t[0]===id);state.working=true;state.request=ctrl;$('aiBtn').disabled=true;$('cancelAiBtn').hidden=false;setStatus('Finding '+task[1].toLowerCase()+'…');
  try{
- const image=encodeImage(1280);const raw=await boundedInsight('/api/insight/detect',{image,target_id:id},ctrl,8000);
+ const image=encodeImage(1280);const raw=await boundedInsight('/api/insight/detect',{image,target_id:id},ctrl,9500);
  if(state.request!==ctrl||state.image!==im||currentAnalysisKey()!==key||ctrl.signal.aborted)return;
- if(!raw||!Array.isArray(raw.candidates)){toast('Feature search unavailable; existing findings retained.');setStatus('Targeted search unavailable');return;}
- const result=fastProposals(raw.candidates),prior=availableRegions(),added=[];
+ let search=raw;
+ if((!raw||!Array.isArray(raw.candidates)||!raw.candidates.length)&&id==='pa_pale'){
+  const pixel=localContrastProposals();const pale=pixel.candidates.filter(x=>x.target_id==='local_pale');if(pale.length)search={status:'partial',model:'Local pixel contrast v1',candidates:pale,scope_excluded:[]};
+ }
+ if(!search||!Array.isArray(search.candidates)){toast('Feature search unavailable; existing findings retained.');setStatus('Targeted search unavailable · no new findings');return;}
+ const result=fastProposals(search.candidates),prior=availableRegions(),added=[];
  for(const x of result){const overlap=prior.find(r=>r.box&&boxIoU(r.box,x.box)>.55);if(overlap){if(!overlap.grossing_search_matches)overlap.grossing_search_matches=[];if(!overlap.grossing_search_matches.includes(id))overlap.grossing_search_matches.push(id);continue;}
- const item={id:'PA-'+Date.now()+'-'+added.length,source:'AI',status:'Pending',label:x.label,box:[...x.box],original_box:[...x.box],model:raw.model,analysis_input:key,target_id:id,review_tier:'uncertain',crop_check:'not_checked',rationale:'Targeted grossing search; confirm tissue identity.'};added.push(item);prior.push(item);}
- state.regions.push(...added);ensureRegionNames();state.localizationRuns=[...(state.localizationRuns||[]),{at:new Date().toISOString(),method:'targeted grossing search',target:id,input_key:key,proposals:raw.candidates,scope_excluded:raw.scope_excluded||[],displayed:added.map(x=>({...x})),elapsed_ms:Math.round(performance.now()-start),status:raw.status}].slice(-12);
- if(added.length)chooseRegion(added[0].id);setReviewView('regions');openResults();renderResults();draw();setStatus(added.length+' new '+task[1].toLowerCase()+' proposals · '+((performance.now()-start)/1000).toFixed(1)+' s');toast(added.length?'Review the highlighted candidates.':result.length?'Matching proposals already exist; no duplicate boxes added.':'No discrete candidates returned. This does not establish absence.');
+ const item={id:'PA-'+Date.now()+'-'+added.length,source:'AI',status:'Pending',label:x.label,box:[...x.box],original_box:[...x.box],model:x.model||search.model,analysis_input:key,target_id:x.target_id||id,review_tier:'uncertain',crop_check:'not_checked',rationale:x.model==='Local pixel contrast v1'?x.rationale:'Targeted grossing search; confirm tissue identity.'};added.push(item);prior.push(item);}
+ state.regions.push(...added);ensureRegionNames();state.localizationRuns=[...(state.localizationRuns||[]),{at:new Date().toISOString(),method:'targeted grossing search',target:id,input_key:key,proposals:search.candidates,scope_excluded:search.scope_excluded||[],displayed:added.map(x=>({...x})),elapsed_ms:Math.round(performance.now()-start),status:search.status}].slice(-12);
+ if(added.length)chooseRegion(added[0].id);setReviewView('regions');openResults();renderResults();draw();setStatus(added.length+' new '+(search.model==='Local pixel contrast v1'?'pale pixel contrast (not tissue identity)':task[1].toLowerCase())+' proposals · '+((performance.now()-start)/1000).toFixed(1)+' s');toast(added.length?'Review the highlighted candidates.':result.length?'Matching proposals already exist; no duplicate boxes added.':'No discrete candidates returned. This does not establish absence.');
  }finally{if(state.request===ctrl){state.working=false;state.request=null;$('aiBtn').disabled=false;$('cancelAiBtn').hidden=true;}}
 }
 function reviewedCountGroups(rows){
@@ -891,7 +913,7 @@ function compareModelsDialog(){
 }
 
 function reviewedObservations(){
- return currentFindings().filter(r=>r.status==='Accepted'&&(r.source!=='AI'||analysisCurrent())).map(r=>r.label);
+ return currentFindings().filter(r=>r.status==='Accepted'&&(r.source!=='AI'||(analysisCurrent()&&(!r.analysis_input||r.analysis_input===state.analysisKey)))).map(r=>r.label);
 }
 function defaultGrossText(){
  const a=reviewedObservations();const m=state.measurements.map(m=>(m.name||m.display_id||'Distance')+': '+labelMeasure(m)+(m.region_geometry_review_required?' (region edited; verify endpoints)':''));const q=state.quantification?.signature===quantificationSignature()?state.quantification:null;
@@ -915,7 +937,7 @@ function grossDialog(){
 }
 function saveAnnotatedImage(){
  if(!state.image)return toast('Open a specimen first.');
- const accepted=currentFindings().filter(r=>r.status==='Accepted'&&(r.source!=='AI'||analysisCurrent()));
+ const accepted=currentFindings().filter(r=>r.status==='Accepted'&&(r.source!=='AI'||(analysisCurrent()&&(!r.analysis_input||r.analysis_input===state.analysisKey))));
  if(!accepted.length&&!state.measurements.length)return toast('Accept an annotation or record a measurement first.');
  const f=Math.min(1,2200/Math.max(state.naturalWidth,state.naturalHeight));const c=document.createElement('canvas');c.width=Math.round(state.naturalWidth*f);c.height=Math.round(state.naturalHeight*f);const x=c.getContext('2d');x.drawImage(state.image,0,0,c.width,c.height);const size=Math.max(12,Math.round(c.width/75));x.font='600 '+size+'px sans-serif';x.lineWidth=Math.max(2,c.width/500);x.strokeStyle='#6de0bb';
  for(const r of accepted){if(r.box){const [a,z,w,h]=r.box;const left=a*c.width/1000,top=z*c.height/1000;x.strokeRect(left,top,w*c.width/1000,h*c.height/1000);const label=fitLabel(r.label,c.width-24,t=>x.measureText(t).width),tw=x.measureText(label).width+10,l=Math.min(left,c.width-tw),t=Math.max(0,top-size-8);x.fillStyle='#17252d';x.fillRect(l,t,tw,size+8);x.fillStyle='#fff';x.fillText(label,l+5,t+size+2);}else if(r.points?.length){x.beginPath();r.points.forEach((p,i)=>i?x.lineTo(p.x*f,p.y*f):x.moveTo(p.x*f,p.y*f));x.closePath();x.stroke();}}
