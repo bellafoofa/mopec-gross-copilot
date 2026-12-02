@@ -131,6 +131,19 @@ export async function ask(request,env,fetcher=fetch,{focused=false}={}){
   const source=String(input?.source||'User-provided public research image').slice(0,180).replace(/[\r\n]/g,' ');
   const guides=retrieveGuides(question);
   const citations=guides.map(g=>({id:g.id,title:g.title,source_url:g.source_url,scope:'LTU student research draft; not clinically approved'}));
+  // A model's verbal percentage is not a calibrated probability.
+  // Respond deterministically to confidence-calibration questions rather than requesting a made-up number.
+  if(focused && /\b(confidence|calibrat(?:ed|ion|e)?|certainty|probability|reliability|accuracy score)\b/i.test(question) &&
+      /\b(score|percentage|percent|verify|verified|determin(?:e|ed)|calibrat(?:e|ed|ion)?|measure|mean|accuracy|trust|how|why)\b/i.test(question)){
+    return json({
+      answer:'**Clinical confidence is not established.** The current gross-image language model proposes preliminary observations and regions. Any percentage it generates is an uncalibrated self-assessment, **not** the probability that a diagnosis or boundary is correct.\n\nFor an actual task, define the target region and obtain independently reviewed PA/pathologist reference labels. Use case-separated, held-out test images that represent target hospitals/cameras; measure Dice/IoU or detection sensitivity and precision against expert annotations. If using a probability-producing classifier, assess calibration with observed outcomes, reliability curves, Brier score and expected calibration error, plus prespecified thresholds, uncertainty intervals and error analysis.\n\n**Current status:** No validated or calibrated confidence score is available. Do not use a model percentage for diagnosis, stage, sampling or billing.',
+      type:'research_methodology',model:'Fixed research methodology — no model request',
+      sources:[
+        {title:'Good Machine Learning Practice (FDA, Health Canada, MHRA)',source_url:'https://www.fda.gov/media/153486/download',scope:'Independent testing and human-AI workflow principles'},
+        {title:'Evaluating machine-learning models and diagnostic value',source_url:'https://www.ncbi.nlm.nih.gov/books/NBK597473/',scope:'Research calibration and model-evaluation reference'}
+      ],has_image:false
+    });
+  }
   const asksSop=/\b(sop|protocol|procedure|grossing|policy|guideline|checklist|workflow|specimen handling|intake|sampling)\b/i.test(question);
   if(asksSop&&!guides.length)return json({answer:'No matching LTU research draft covers this question. Use your institution-approved SOP before performing an actual clinical procedure.',type:'no_source',sources:[],model:'No model request made'});
   if(badQuestion(question))return json({answer:'A photograph alone cannot establish a diagnosis, cancer grade or stage. I can describe the visible features and possible findings for a pathologist or PA to evaluate.',type:'review_needed',sources:citations,model:'Research rule'});
