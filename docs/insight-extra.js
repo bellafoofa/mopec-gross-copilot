@@ -177,7 +177,7 @@ function inputEnd(e){
   if(w>=6&&h>=6){
    const box=[1000*x/S.naturalWidth,1000*y/S.naturalHeight,1000*w/S.naturalWidth,1000*h/S.naturalHeight].map(z=>+z.toFixed(2));
    S.regions.push({id:'MAN-'+Date.now(),label:$('annotationLabel').value.trim()||'Visible region',rationale:'Human-drawn bounding box; class and pathology require verification.',box,status:'Pending',source:'Manual'});
-   S.selected=S.regions.at(-1).id;M.draw();M.renderResults();status('Bounding box added. Check its label and placement.');}
+   M.chooseRegion(S.regions.at(-1).id);M.setReviewView('regions');M.draw();M.renderResults();status('Bounding box added. Check its label and placement.');}
  }
  paint=null;
  redrawOverlay();
@@ -202,7 +202,7 @@ function attachWorkingMask(){
  const r=selectedMaskRegion();if(!r||!maskHasPaint())return toast('Select an active region and paint a working mask first.');
  let record;try{record=encodeWorkingMask();}catch(err){return toast(err.message);}
  if(!confirm('Attach the visible working mask to '+M.regionName(r)+'? The region will require review again.'))return;
- M.rememberEdit(true);r.mask_rle=record;r.status='Edited';M.renderResults();refreshMaskLink();toast('Mask attached to '+M.regionName(r)+'; review the boundary.');
+ M.rememberEdit(true);r.mask_rle=record;r.mask_geometry_review_required=false;r.status='Edited';M.renderResults();refreshMaskLink();toast('Mask attached to '+M.regionName(r)+'; review the boundary.');
 }
 function loadWorkingMask(){
  const r=selectedMaskRegion();if(!r?.mask_rle)return toast('The selected region has no attached mask.');
@@ -546,7 +546,7 @@ async function cameraCapture(){
  }catch(e){URL.revokeObjectURL(url);toast('Capture failed: '+e.message);}
 }
 function init(){
- overlay=$('annotationOverlay');overlayCtx=overlay.getContext('2d');M.showLastTool=()=>{if(view==='capture')selectView('quality',false);};M.syncTool=tool=>{extTool=['brush','erase','wand','detect'].includes(tool)?tool:null;dragBox=null;paint=null;qa('[data-ext-tool]').forEach(t=>{const active=t.dataset.extTool===extTool;t.classList.toggle('active',active);t.setAttribute('aria-pressed',String(active));});};M.showMeasure=()=>selectView('measure');
+ overlay=$('annotationOverlay');overlayCtx=overlay.getContext('2d');M.showLastTool=()=>{if(view==='capture')selectView('quality',false);};M.syncTool=tool=>{extTool=['brush','erase','wand','detect'].includes(tool)?tool:null;dragBox=null;paint=null;qa('[data-ext-tool]').forEach(t=>{const active=t.dataset.extTool===extTool;t.classList.toggle('active',active);t.setAttribute('aria-pressed',String(active));});};M.showMeasure=()=>selectView('measure');M.refreshMaskLink=refreshMaskLink;
  const cv=$('imageCanvas');cv.addEventListener('pointerdown',inputStart,true);cv.addEventListener('pointermove',inputMove,true);
  cv.addEventListener('pointerup',inputEnd,true);cv.addEventListener('pointercancel',event=>{if(!extTool)return;event.stopImmediatePropagation();dragBox=null;paint=null;redrawOverlay();},true);
  qa('[data-ext-tool]').forEach(b=>b.onclick=()=>{selectExtraTool(b.dataset.extTool);if(S.image)selectView('vision');});
@@ -590,7 +590,7 @@ function init(){
  $('resolveQr').onclick=()=>acceptQr($('qrManual').value);
  $('qrManual').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();acceptQr(e.target.value);}};
  $('qualityScan').onclick=()=>{if(!S.image)return toast('Open an image first.');M.qc({show:false});detailedQuality();};
- $('qcBtn').onclick=()=>{selectView('quality');if(!S.image)return toast('Open an image first.');M.qc({show:false});detailedQuality();};
+ $('qcBtn').onclick=()=>{M.setTool('move');selectView('quality');if(!S.image)return toast('Open an image first.');M.qc({show:false});detailedQuality();};
  $('showQualityRegions').onchange=redrawOverlay;
  qa('[data-qc-decision]').forEach(b=>b.onclick=()=>qualityDecision(b.dataset.qcDecision));
  wirePreprocess();
@@ -612,7 +612,7 @@ function init(){
   const record=M.buildRecord();record.insight={qc_disposition:S.qcDecision,classification:S.humanClassification,enhancement:S.viewAdjustment,
    browser_segmentation_mask_present:maskHasPaint(),mask_not_expert_ground_truth:true};M.downloadJson('mopec-insight-case.json',record);};
  $('reviewAndExport').onclick=()=>M.reviewDialog();
- $('reviewRegions').onclick=()=>M.openResults();
+ $('reviewRegions').onclick=()=>{M.setReviewView('regions');M.openResults();};
  $('specimenSelect').addEventListener('change',()=>{setTimeout(newImageLoaded,250);});
  const observer=new MutationObserver(()=>{newImageLoaded();renderPanel();});
  observer.observe($('caseName'),{childList:true,subtree:true,characterData:true});
