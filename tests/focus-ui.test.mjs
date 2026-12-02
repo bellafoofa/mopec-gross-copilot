@@ -28,8 +28,8 @@ test('focus model outputs are never relabeled as clinical confidence or referenc
  assert.match(js,/retrieval_service_connected:false/);
 });
 test('inference and assistant use real endpoints and abort safely',()=>{
- assert.match(js,/fetch\('\/api\/v22\/vision'/);
- assert.match(js,/fetch\('\/api\/v22\/ask'/);
+ assert.match(js,/fetch\('\/api\/focus\/vision'/);
+ assert.match(js,/fetch\('\/api\/focus\/ask'/);
  assert.match(js,/state\.request\.abort/);
  assert.match(js,/encodeImage\(740\)/);
  assert.match(js,/ctrl\.signal/);
