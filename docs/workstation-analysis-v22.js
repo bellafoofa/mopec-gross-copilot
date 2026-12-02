@@ -68,7 +68,7 @@ async function analyze(){
  btn.disabled=true;btn.innerHTML='<span class="spinner"></span> Analyzing';$('#analysisState').textContent='Requesting image review…';
  try{
   const image=encodeImage();if(!image)throw Error('Cannot prepare this image for AI inference.');
-  const resp=await fetch('/api/v19/vision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image,source:'Gross specimen photograph; organ hint: '+(S.organ||'not specified')}),signal:AbortSignal.timeout(58000)});
+  const resp=await fetch('/api/v22/vision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image,source:'Gross specimen photograph; organ hint: '+(S.organ||'not specified')}),signal:AbortSignal.timeout(58000)});
   const data=await resp.json().catch(()=>({}));
   if(!resp.ok){
     const error=new Error(data.error||'AI temporarily unavailable.');
