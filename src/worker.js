@@ -241,7 +241,7 @@ export async function vision(request,env,fetcher=fetch,{allowNarrativeFallback=f
     const proposals=Array.isArray(parsed.candidates)?parsed.candidates.slice(0,4).map((p,i)=>{
       const values=Array.isArray(p.box)?p.box.slice(0,4).map(Number):[];
       if(values.length!==4 || !values.every(Number.isFinite))return null;
-      const [x,y,w,h]=values;if(w<15||h<15||x<0||y<0||x>1000||y>1000)return null;
+      const [x,y,w,h]=values;if(w<15||h<15||x<0||y<0||x>1000||y>1000||Math.min(w,1000-x)<15||Math.min(h,1000-y)<15)return null;
       return {id:'F'+(i+1),label:safeText(p.label,80),category:'Preliminary region',rationale:safeText(p.rationale,220),box:[x,y,Math.min(w,1000-x),Math.min(h,1000-y)],confidence:pct(p.visual_support_pct),confidence_kind:'uncalibrated AI-rated visual support, not diagnosis likelihood',review:'Pending expert review'};
     }).filter(Boolean):[];
     const mismatch=organMismatch(note,parsed.organ_hypothesis);
