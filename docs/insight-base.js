@@ -4,9 +4,9 @@
 const $=id=>document.getElementById(id);
 const edits=[],redoes=[];
 let editImage=null;
-function snapshot(withMask=false){const fields=['drawing','measuring','measurements','manual','regions','selected','replacingId','mmPerPixel','scaleVerified'];const data={};for(const f of fields)data[f]=state[f]===undefined?null:JSON.parse(JSON.stringify(state[f]));return {data,mask:withMask?window.MopecInsightBridge?.snapshotMask?.():undefined,withMask};}
-function rememberEdit(withMask=false){if(!state.image)return;if(editImage!==state.image){edits.length=redoes.length=0;editImage=state.image;}edits.push(snapshot(withMask));if(edits.length>14)edits.shift();redoes.length=0;}
-function restoreEdit(entry){Object.assign(state,entry.data);if(entry.withMask)window.MopecInsightBridge?.restoreMask?.(entry.mask);renderResults();draw();window.MopecInsightBridge?.refreshOverlay?.();}
+function snapshot(withMask=false){const fields=['drawing','measuring','measurements','manual','regions','selected','replacingId','mmPerPixel','scaleVerified'];const data={};for(const f of fields)data[f]=state[f]===undefined?null:JSON.parse(JSON.stringify(state[f]));return {data,analysisKey:state.analysisKey,mask:withMask?window.MopecInsightBridge?.snapshotMask?.():undefined,withMask};}
+function rememberEdit(withMask=false){if(!state.image)return;if(editImage!==state.image){edits.length=redoes.length=0;editImage=state.image;}edits.push(snapshot(withMask));if(edits.length>14)edits.shift();while(edits.filter(x=>x.withMask).length>5)edits.splice(0,edits.findIndex(x=>x.withMask)+1);redoes.length=0;}
+function restoreEdit(entry){const data={...entry.data};if(entry.analysisKey!==state.analysisKey)data.regions=[...data.regions.filter(x=>x.source==='Manual'),...state.regions.filter(x=>x.source!=='Manual')];Object.assign(state,data);if(entry.withMask)window.MopecInsightBridge?.restoreMask?.(entry.mask);renderResults();draw();window.MopecInsightBridge?.refreshOverlay?.();}
 function redo(){if(!redoes.length){toast('Nothing to redo.');return;}const entry=redoes.pop();edits.push(snapshot(entry.withMask));restoreEdit(entry);toast('Edit restored.');}
 
 const state={
@@ -52,7 +52,7 @@ function openResults(){setPanel('results');renderResults();}
 function resetCase(){
  if(state.request)state.request.abort();
  if(state.chatRequest)state.chatRequest.abort();
- state.chatRequest=null;state.chatBusy=false;edits.length=redoes.length=0;editImage=null;
+ state.chatRequest=null;state.chatBusy=false;state.insightQc=null;state.replacingId=null;edits.length=redoes.length=0;editImage=null;
  if(objectURL){URL.revokeObjectURL(objectURL);objectURL=null;}
  Object.assign(state,{image:null,imageUrl:null,naturalWidth:0,naturalHeight:0,zoom:1,panX:0,panY:0,
  drawing:[],measuring:[],measurements:[],manual:[],regions:[],selected:null,qc:null,
@@ -73,7 +73,7 @@ function loadImage(src,meta){
   img.onload=()=>{
    resetCase();
    state.entry=meta;state.image=img;state.viewAdjustment={brightness:0,contrast:100,saturation:100};state.previewProcessed=false;state.useProcessedForAI=false;state.qcDecision=null;state.humanClassification=null;state.imageUrl=src;state.naturalWidth=img.naturalWidth;state.naturalHeight=img.naturalHeight;
-   state.localConsent=meta.kind==='catalog';
+   state.localConsent=meta.kind==='catalog';setTool('move');
    $('caseName').textContent=meta.name;
    $('caseSource').textContent=(meta.organ||'Organ not established')+' · '+(meta.origin||'Local image')+' · '+(meta.license||'Rights unverified');
    $('includeImage').checked=true; // Current image questions inspect the image by default; user can turn it off for text-only.
@@ -281,14 +281,15 @@ function analyze(){
   if(res.status===404){res=await fetch(state.modelMode==='quick'?'/api/vision':'/api/v22/vision',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image,source:'Gross specimen photograph; organ hint: '+(state.entry.organ||'unknown')}),signal:ctrl.signal});}
   const result=await res.json().catch(()=>({}));
   if(!res.ok)throw Error(result.error||'Model unavailable; use manual outline');
-  if(state.image!==inputImage||ctrl.signal.aborted)return;
+  if(state.image!==inputImage||ctrl.signal.aborted||state.request!==ctrl)return;
+  const currentKey=state.entry.id+'|'+state.modelMode+'|'+JSON.stringify(state.useProcessedForAI?state.viewAdjustment:null);if(currentKey!==analysisKey){setStatus('Analysis input changed. Run analysis again.');return;}
   state.analysis=result;state.analysisKey=analysisKey;state.analysisLatencyMs=Math.round(performance.now()-startedAt);
   state.regions=[...state.regions.filter(r=>r.source==='Manual'||(r.source==='AI'&&r.status!=='Pending')).map(r=>r.source==='AI'?{...r,status:'Superseded',prior_status:r.status}:r),...(result.candidates||[]).filter(x=>Array.isArray(x.box)&&x.box.length===4&&x.box.every(Number.isFinite))
   .map((x,i)=>({id:'AI-'+Date.now()+'-'+i,label:String(x.label||'Candidate region'),rationale:String(x.rationale||''),
     box:x.box.map(Number),status:'Pending',source:'AI',model:result.model||'Unknown',analysis_input:analysisKey}))];
   setStatus('AI returned '+state.regions.length+' proposed regions in '+(state.analysisLatencyMs/1000).toFixed(1)+'s · unvalidated');
   renderResults();openResults();draw();
- }catch(e){if(ctrl.signal.aborted){setStatus('AI analysis cancelled or timed out · image and annotations remain available');toast('AI unavailable. Continue with local QC or manual outline.');}
+ }catch(e){if(state.request!==ctrl)return;if(ctrl.signal.aborted){setStatus('AI analysis cancelled or timed out · image and annotations remain available');toast('AI unavailable. Continue with local QC or manual outline.');}
   else{setStatus('AI unavailable · manual tools remain available');toast(e.message);}}
  finally{clearTimeout(timeout);if(state.request!==ctrl)return;state.working=false;state.request=null;$('aiBtn').disabled=false;$('aiBtn').innerHTML='<span class="ai-dot"></span> Analyze image';$('cancelAiBtn').hidden=true;}
  });
