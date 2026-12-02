@@ -10,7 +10,7 @@ const server=createServer(async(req,res)=>{
  const u=new URL(req.url,'http://localhost');const json=(x,code=200)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(x));};
  if(u.pathname==='/api/catalog')return json([{id:'kidney-cysts',name:'Synthetic kidney test',organ:'Kidney',origin:'Test fixture',license:'Synthetic'}]);
  if(u.pathname==='/api/specimen'){res.writeHead(200,{'Content-Type':'image/svg+xml'});return res.end(specimen);}
- if(u.pathname==='/api/insight/detect'){if(mode==='failure')return json({error:'Simulated outage'},503);return json({status:'preliminary',model:'Mock native detector',candidates:mode==='empty'?[]:candidates,searches:[],scope_excluded:[],review_budget_excluded:0});}
+ if(u.pathname==='/api/insight/detect'){if(mode==='failure')return json({error:'Cloudflare AI usage limit or rate limit reached.',type:'rate_limited'},429);return json({status:'preliminary',model:'Mock native detector',candidates:mode==='empty'?[]:candidates,searches:[],scope_excluded:[],review_budget_excluded:0});}
  if(u.pathname==='/api/insight/interpret')return json({answer:'Synthetic visual assessment.',model:'Mock vision model',sources:[]});
  if(u.pathname==='/api/insight/ask'){let body='';for await(const c of req)body+=c;const data=JSON.parse(body);if(data.comparison_regions?.length===2&&data.image?.startsWith('data:image/jpeg'))comparisons++;return json({answer:'AI 1 and AI 2 have different visible appearances.',model:'Mock vision model',sources:[]});}
  if(u.pathname.startsWith('/api/'))return json({});
@@ -35,7 +35,7 @@ try{
  await p.close();
  mode='failure';const q=await open(1024,768);await q.locator('#aiBtn').click();await waitDone(q);
  const local=await q.evaluate(()=>({mode:window.MopecInsightBridge.state.analysis.localization_mode,regions:window.MopecInsightBridge.availableRegions().map(r=>({model:r.model,box:r.box}))}));
- assert.equal(local.mode,'local');assert.equal(local.regions.length,2);assert.ok(local.regions.every(r=>r.model==='Local pixel contrast v1'&&r.box.every(Number.isFinite)));
- assert.equal(await q.locator('#regionsList article.region').count(),2);assert.match(await q.locator('#statusText').innerText(),/pixel proposals/);
- await q.close();assert.deepEqual(errors,[]);console.log('Browser smoke passed: desktop cloud proposals, actual comparison payload, empty rerun retention, tablet fallback overlays, no page exceptions.');
+ assert.equal(local.mode,'empty');assert.equal(local.regions.length,0);
+ assert.equal(await q.locator('#regionsList article.region').count(),0);assert.match(await q.locator('#statusText').innerText(),/usage limit or rate limit/);
+ await q.close();assert.deepEqual(errors,[]);console.log('Browser smoke passed: desktop cloud proposals, actual comparison payload, empty rerun retention, tablet outage with explicit quota message and no fake boxes, no page exceptions.');
 }finally{await browser.close();await new Promise(r=>server.close(r));}
