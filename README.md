@@ -2,6 +2,18 @@
 
 **Live site:** https://mopec-gross-copilot.isabellachandler169.workers.dev/
 
+## NEW · Focus (PA-first research workstation, December 2026)
+
+**Open the redesigned site:** https://mopec-gross-copilot.isabellachandler169.workers.dev/focus.html
+
+Minimal image-first workflow with public gross photographs, local QC screening, manual contour/measure tools, preliminary computer vision, reviewer correction, source-aware Clippy chat and clearly separated offline research-training/evaluation assets. The previous homepage and Friday QR practice page are preserved.
+
+**Read the design, evidence, real test results, limitations and model training instructions:** [Focus research and sponsor handoff](docs/FOCUS_RESEARCH_HANDOFF.md).
+
+Important: no clinically verified labels or accuracy, no calibrated diagnostic confidence, no connected hospital systems, no on-site model training service, no live Ashlyn RAG integration or billing functions. **No patient or protected Mopec data may be entered into this public student demo.**
+
+---
+
 ## v22 — Friday classroom research practice (December 2026)
 
 **Live QR landing:** https://mopec-gross-copilot.isabellachandler169.workers.dev/practice.html?practice=1&case=kidney-cysts
