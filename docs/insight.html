@@ -140,12 +140,11 @@
       <div class="field"><label for="brushSize">Brush / eraser size <output id="brushVal">18 px</output></label><input type="range" id="brushSize" min="3" max="65" value="18"></div>
       <div class="field"><label for="wandTolerance">Color region sensitivity <output id="wandVal">30</output></label><input type="range" id="wandTolerance" min="8" max="80" value="30"></div>
       <div class="stack-buttons"><button id="clearMask">Clear segmentation overlay</button><button id="exportMaskCombined">Export mask PNG</button></div>
-      <div class="inspector-rule"></div>
-      <h3>Human classification</h3>
+      <details><summary>Optional human classification</summary>
       <div class="field"><label for="organClass">Organ / specimen category</label><select id="organClass"><option value="">Not reviewed</option><option>Kidney</option><option>Lung</option><option>Breast</option><option>Liver</option><option>Brain</option><option>Other / unknown</option></select></div>
       <div class="field"><label for="visualClass">Visible appearance</label><select id="visualClass"><option value="">Not specified</option><option>Grossly unremarkable in this view</option><option>Cystic change</option><option>Mass / lesion</option><option>Hemorrhagic-looking color pattern</option><option>Necrotic-looking color pattern</option><option>Inconclusive image</option></select></div>
       <button class="action-wide secondary" id="saveClassification">Save human review label</button>
-      <div class="subtext" id="classificationStatus">Clinical diagnosis is not established by a gross photograph.</div>
+      <div class="subtext" id="classificationStatus">Clinical diagnosis is not established by a gross photograph.</div></details>
     </div>
     <div class="inspector-view" data-inspector="dataset" hidden>
       <p class="tool-intro">Check a research dataset manifest for missing metadata, rights and case overlap. This does not verify the image files themselves.</p>
